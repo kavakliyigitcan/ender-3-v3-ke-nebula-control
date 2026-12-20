@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; connect-src 'self' ws: wss: http: https:;">
+  <meta name="referrer" content="no-referrer">
+  <title>NEBULA CONTROL — Ender-3 V3 KE</title>
+  <link rel="stylesheet" href="css/style.css?v=20261220b">
+</head>
+<body>
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="icon-btn" id="btn-sidebar-toggle" title="Menü" aria-label="Menü">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 32 32" fill="none">
+          <path d="M5 26V6H13L21 19V6H27V26H19L11 13V26H5Z" fill="var(--accent)"/>
+        </svg>
+        <div class="brand-text">
+          <span class="brand-title">NEBULA</span>
+          <span class="brand-sub">CONTROL</span>
+        </div>
+      </div>
+      <div class="v-div"></div>
+      <div class="device-status">
+        <div class="device-name" id="top-device-name">Ender-3 V3 KE</div>
+        <div class="conn-row">
+          <span class="status-dot connecting" id="top-conn-dot"></span>
+          <span id="top-conn-text">Creality | Bağlanıyor...</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <button type="button" class="icon-btn" id="btn-notif" title="Bildirimler" aria-label="Bildirimler">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span class="badge-dot" id="notif-dot"></span>
+      </button>
+      <button type="button" class="icon-btn" id="btn-lang" title="Dil" aria-label="Dil">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        <span id="lang-code">TR</span>
+      </button>
+      <button type="button" class="icon-btn" id="btn-theme" title="Tema" aria-label="Tema">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="btn-top-settings" title="Ayarlar" aria-label="Ayarlar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+      <button type="button" class="icon-btn power-btn" id="btn-power" title="Sistem / Güç" aria-label="Sistem / Güç">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="offline-banner" id="offline-banner" role="alert">
+    <span data-i18n="offline_warn">Yazıcı bağlantısı kesildi — gösterilen son değerler canlı değildir. Yeniden bağlanılıyor...</span>
+    <button class="btn" style="height:30px;font-size:12px" id="btn-ws-retry" data-i18n="reconnect">Yeniden Bağlan</button>
+  </div>
+
+  <div class="app-shell">
+    <!-- LEFT SIDEBAR -->
+    <aside class="sidebar">
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <span class="nav-label" data-i18n="nav_overview">Genel Bakış</span>
+        </button>
+        <button class="nav-item" data-view="files">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span class="nav-label" data-i18n="nav_files">Dosyalar</span>
+        </button>
+        <button class="nav-item" data-view="system">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>
+          <span class="nav-label" data-i18n="nav_system">Sistem</span>
+        </button>
+        <button class="nav-item" data-view="calibration">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h20"/><path d="M5 17l7-14 7 14"/></svg>
+          <span class="nav-label" data-i18n="nav_calibration">Kalibrasyon</span>
+        </button>
+        <button class="nav-item" data-view="history">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span class="nav-label" data-i18n="nav_history">Baskı Geçmişi</span>
+        </button>
+        <button class="nav-item" data-view="console">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          <span class="nav-label" data-i18n="nav_console">Konsol</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 6v6m11-7h-6m-6 0H1"/></svg>
+          <span class="nav-label" data-i18n="nav_settings">Ayarlar</span>
+        </button>
+      </nav>
+
+      <!-- Realistic Ender-3 V3 KE Product Card (clicks to System Center) -->
+      <div class="printer-card" id="sidebar-printer-card" role="button" tabindex="0" title="NEBULA SYSTEM CENTER'ı Aç" aria-label="NEBULA SYSTEM CENTER'ı Aç">
+        <img class="printer-img" src="assets/printer.svg" alt="Creality Ender-3 V3 KE">
+        <div class="printer-card-name">Ender-3 V3 KE</div>
+        <div class="printer-card-meta" id="side-fw-ver">F005 • Klipper</div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+      <!-- ==================== VIEW: OVERVIEW ==================== -->
+      <section class="view active" id="view-overview">
+        <div class="overview-top">
+          <!-- CENTER 3D VIEWER CARD -->
+          <div class="card viewer-card">
+            <div class="job-bar">
+              <div class="job-meta-left">
+                <div class="gcode-badge">G</div>
+                <div style="min-width:0">
+                  <div class="job-name" id="job-name">Baskıya Hazır</div>
+                  <div class="job-sub" id="job-sub">220 × 220 × 240 mm • PEI Tabla</div>
+                </div>
+              </div>
+              <div class="job-quick-actions">
+                <button class="btn btn-solid-accent" id="btn-idle-select" data-i18n="select_file">G-code Seç</button>
+                <button class="btn" id="btn-idle-upload" data-i18n="upload_gcode">G-code Yükle</button>
+                <button class="btn" id="btn-idle-local-3d">PC'den 3D Önizle</button>
+                <input type="file" id="local-gcode-input" accept=".gcode,.gco,.g" style="display:none">
+                <button class="btn btn-danger" id="btn-close-preview" style="display:none">✕ Önizlemeyi Kapat</button>
+                <div class="state-pill ready" id="job-state-pill" style="display:none">● <span id="job-state-text" data-i18n="state_ready">Baskıya Hazır</span></div>
+              </div>
+            </div>
+
+            <div class="preview-notice" id="preview-notice">
+              <span data-i18n="preview_banner">Önizleme modu: Aktif baskıdan farklı bir dosya inceleniyor.</span>
+              <button class="btn" style="height:30px;font-size:12px" id="btn-back-live" data-i18n="back_to_live">Aktif Baskıya Dön</button>
+            </div>
+
+            <div class="viewport-wrap" id="v3d-wrap">
+              <!-- Left vertical toolbar -->
+              <div class="v3d-left-bar">
+                <button class="v3d-btn" data-tool="select" title="Nesne Seç / Exclude Object">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/></svg>
+                </button>
+                <button class="v3d-btn active" data-tool="orbit" title="360° Döndür">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/></svg>
+                </button>
+                <button class="v3d-btn" data-tool="pan" title="Kaydır">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></svg>
+                </button>
+                <button class="v3d-btn" id="v3d-zoom-in" title="Yakınlaştır">+</button>
+                <button class="v3d-btn" id="v3d-zoom-out" title="Uzaklaştır">−</button>
+                <button class="v3d-btn" id="v3d-reset" title="Görünümü Sıfırla">↺</button>
+                <button class="v3d-btn" id="v3d-travel" title="Boşta Hareket Yolları (Travel)">⋯</button>
+                <button class="v3d-btn" id="v3d-fs" title="Tam Ekran">⛶</button>
+              </div>
+
+              <!-- Top right view presets & color mode -->
+              <div class="v3d-top-right">
+                <button class="v3d-btn" id="btn-open-exclude-list" style="width:auto;padding:0 10px;gap:5px" title="Baskı Nesneleri / Exclude Object">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                  <span id="exclude-btn-lbl">Nesneler</span>
+                </button>
+                <select class="v3d-select" id="v3d-colormode" title="Renklendirme Modu">
+                  <option value="progress" data-i18n="color_progress">Baskı İlerlemesi</option>
+                  <option value="type" data-i18n="color_type">Extrusion Türü</option>
+                  <option value="speed" data-i18n="color_speed">Baskı Hızı</option>
+                  <option value="layer" data-i18n="color_layer">Katman Yüksekliği</option>
+                </select>
+                <button class="v3d-btn active" data-preset="iso" title="İzometrik">ISO</button>
+                <button class="v3d-btn" data-preset="top" title="Üstten">ÜST</button>
+                <button class="v3d-btn" data-preset="front" title="Önden">ÖN</button>
+                <button class="v3d-btn" data-preset="side" title="Yandan">YAN</button>
+                <button class="v3d-btn" id="v3d-follow-nozzle" title="Nozülü Takip Et">⌖</button>
+              </div>
+
+              <!-- Right vertical layer slider -->
+              <div class="v3d-layer-panel">
+                <div class="layer-badge" id="v3d-layer-badge">Katman<br>0 / 0</div>
+                <div class="layer-slider-wrap">
+                  <input type="range" class="layer-slider" id="v3d-layer-slider" min="0" max="1" value="1">
+                </div>
+                <button class="v3d-btn active" id="v3d-follow-live" title="Canlı Baskıyı Takip Et">LIVE</button>
+              </div>
+
+              <!-- Bottom HUD: Compact recent chips when idle + Exclude Object selection pill -->
+              <div class="v3d-hud-bottom">
+                <span class="v3d-pill" id="v3d-timing" style="display:none;font:11px var(--mono)" title="Son iki konum paketi arası ve son paketin tarayıcıda çizime gönderilme süresi. Fiziksel gecikme ölçümü değildir."></span>
+                <div class="v3d-pill" id="v3d-idle-bar" style="display:none">
+                  <div class="recent-row" id="idle-recent-files"></div>
+                </div>
+
+                <div class="v3d-pill" id="v3d-obj-bar" style="display:none">
+                  <span>Nesne: <strong id="v3d-obj-name">-</strong></span>
+                  <button class="btn btn-danger" style="height:30px;font-size:12px" id="btn-exclude-obj" data-i18n="exclude_btn">Nesneyi İptal Et</button>
+                </div>
+              </div>
+
+              <!-- Worker loader -->
+              <div class="v3d-loader" id="v3d-loader">
+                <div class="spinner"></div>
+                <div id="v3d-loader-msg" style="font-size:14px;color:#F1F5F9;font-weight:600">G-code ayrıştırılıyor...</div>
+              </div>
+            </div>
+
+            <!-- Progress row -->
+            <div class="progress-row">
+              <div class="pct-big" id="prog-pct">0%</div>
+              <div class="progress-track"><div class="progress-fill" id="prog-bar"></div></div>
+              <div class="prog-stats">
+                <div class="pstat"><span class="pstat-lbl" data-i18n="elapsed">Geçen Süre</span><span class="pstat-val" id="stat-elapsed">--</span></div>
+                <div class="pstat"><span class="pstat-lbl" data-i18n="remaining">Kalan Süre</span><span class="pstat-val" id="stat-remain">--</span></div>
+                <div class="pstat"><span class="pstat-lbl" data-i18n="layer">Katman</span><span class="pstat-val" id="stat-layer">0 / 0</span></div>
+                <div class="pstat"><span class="pstat-lbl" data-i18n="eta">Tahmini Bitiş</span><span class="pstat-val" id="stat-eta">--</span></div>
+                <div class="pstat"><span class="pstat-lbl" data-i18n="filament">Filament</span><span class="pstat-val" id="stat-fil">--</span></div>
+              </div>
+            </div>
+
+            <!-- Print controls (42px with icon + text) -->
+            <div class="ctrl-btn-row">
+              <button class="btn btn-accent" id="btn-pause" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                <span data-i18n="pause">Duraklat</span>
+              </button>
+              <button class="btn" id="btn-resume" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                <span data-i18n="resume">Devam Et</span>
+              </button>
+              <button class="btn btn-danger" id="btn-cancel" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+                <span data-i18n="cancel">İptal Et</span>
+              </button>
+              <button class="btn btn-estop" id="btn-estop">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                <span data-i18n="estop">Acil Durdur</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- RIGHT CONTROL COLUMN -->
+          <div class="right-col">
+            <!-- Nozzle & Bed side by side -->
+            <div class="temp-pair">
+              <div class="card temp-card">
+                <div class="temp-top">
+                  <div class="temp-lbl">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="var(--nozzle)" stroke-width="2"><path d="M8 3h8v7l-4 7-4-7V3z"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                    <span data-i18n="nozzle">Nozül</span>
+                  </div>
+                  <button type="button" class="icon-btn" style="height:32px;min-width:32px" id="btn-edit-nozzle" title="Hedef Nozül Sıcaklığı" aria-label="Hedef Nozül Sıcaklığı">✎</button>
+                </div>
+                <div class="temp-val nozzle" id="val-nozzle">--.- °C</div>
+                <div class="temp-target">
+                  <span><span data-i18n="target">Hedef</span>: <b id="val-nozzle-t">0 °C</b></span>
+                  <span class="temp-state" id="state-nozzle">Kapalı</span>
+                </div>
+              </div>
+
+              <div class="card temp-card">
+                <div class="temp-top">
+                  <div class="temp-lbl">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="var(--bed)" stroke-width="2"><rect x="3" y="14" width="18" height="4" rx="1"/><path d="M7 10c0-2 1.5-2 1.5-4S7 4 7 4M12 10c0-2 1.5-2 1.5-4S12 4 12 4M17 10c0-2 1.5-2 1.5-4S17 4 17 4"/></svg>
+                    <span data-i18n="bed">Tabla</span>
+                  </div>
+                  <button type="button" class="icon-btn" style="height:32px;min-width:32px" id="btn-edit-bed" title="Hedef Tabla Sıcaklığı" aria-label="Hedef Tabla Sıcaklığı">✎</button>
+                </div>
+                <div class="temp-val bed" id="val-bed">--.- °C</div>
+                <div class="temp-target">
+                  <span><span data-i18n="target">Hedef</span>: <b id="val-bed-t">0 °C</b></span>
+                  <span class="temp-state" id="state-bed">Kapalı</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Speed / Flow / Model Fan -->
+            <div class="metric-trio">
+              <button class="metric-card" id="btn-edit-speed">
+                <div class="metric-lbl">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 12l5-5"/></svg>
+                  <span data-i18n="speed">Baskı Hızı</span>
+                </div>
+                <div class="metric-val"><span id="val-speed">100 %</span><span style="color:var(--text-sec);font-size:15px">›</span></div>
+              </button>
+              <button class="metric-card" id="btn-edit-flow">
+                <div class="metric-lbl">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+                  <span data-i18n="flow">Akış Oranı</span>
+                </div>
+                <div class="metric-val"><span id="val-flow">100 %</span><span style="color:var(--text-sec);font-size:15px">›</span></div>
+              </button>
+              <button class="metric-card" id="btn-edit-fan">
+                <div class="metric-lbl">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2a4 4 0 0 1 4 4c0 2-2 3-4 3M22 12a4 4 0 0 1-4 4c-2 0-3-2-3-4M12 22a4 4 0 0 1-4-4c0-2 2-3 4-3M2 12a4 4 0 0 1 4-4c2 0 3 2 3 4"/></svg>
+                  <span data-i18n="model_fan">Fan (Model)</span>
+                </div>
+                <div class="metric-val"><span id="val-fan">0 %</span><span style="color:var(--text-sec);font-size:15px">›</span></div>
+              </button>
+            </div>
+
+            <!-- Live Camera Card (fills right column bottom cleanly) -->
+            <div class="card cam-card">
+              <div class="card-hdr">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+                  <span data-i18n="camera">Canlı Kamera</span>
+                </div>
+                <div class="cam-live-badge" id="cam-status-badge">
+                  <span class="status-dot offline" id="cam-dot"></span>
+                  <span id="cam-status-text">Bağlı değil</span>
+                </div>
+              </div>
+              <div class="cam-stage" id="cam-stage">
+                <img id="cam-img" alt="Kamera Akışı">
+                <div class="cam-empty" id="cam-empty">
+                  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                  <strong style="color:var(--text-main);font-size:15px" data-i18n="cam_offline">Kamera bağlı değil</strong>
+                  <button class="btn btn-accent" style="height:36px;padding:0 18px" id="btn-cam-retry" data-i18n="reconnect">Yeniden Bağlan</button>
+                  <details>
+                    <summary>Teknik detay</summary>
+                    <div id="cam-err-text" style="margin-top:4px;font-family:var(--mono)">Akış erişilemiyor.</div>
+                  </details>
+                </div>
+                <div class="cam-overlay-btns">
+                  <button class="v3d-btn" id="btn-cam-rot" title="Kamerayı 90° Döndür">↻</button>
+                  <button class="v3d-btn" id="btn-cam-snap" title="Ekran Görüntüsü">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                  </button>
+                  <button class="v3d-btn" id="btn-cam-fs" title="Tam Ekran">⛶</button>
+                  <button class="v3d-btn" id="btn-cam-cfg" title="Kamera Ayarları">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="cam-ai-bar" id="cam-ai-bar">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span class="status-tag done" id="cam-ai-state">PRISM-S3</span>
+                  <span style="font-family:var(--mono);color:var(--text-sec)" id="cam-ai-fps">-- fps</span>
+                </div>
+                <div class="cam-ai-actions">
+                  <button class="btn" style="height:26px;padding:0 8px;font-size:11px" id="btn-prism-ok">0: Normal</button>
+                  <button class="btn btn-danger" style="height:26px;padding:0 8px;font-size:11px" id="btn-prism-spag">1: Spagetti</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BOTTOM ANALYTICS ROW (35% Temp Chart | 30% Bed Mesh | 35% Motion Control) -->
+        <div class="overview-bottom">
+          <!-- 1. Temperature History Card (35%) -->
+          <div class="card">
+            <div class="card-hdr" style="margin-bottom:8px">
+              <div class="card-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                <span data-i18n="temp_chart">Sıcaklık Grafiği</span>
+              </div>
+              <select class="v3d-select" id="chart-range" aria-label="Grafik Zaman Aralığı" style="height:30px;font-size:12px">
+                <option value="300">5 dk</option>
+                <option value="900">15 dk</option>
+                <option value="1800">30 dk</option>
+                <option value="3600">60 dk</option>
+              </select>
+            </div>
+            <div class="chart-kpi-row">
+              <div class="chart-kpi" id="kpi-nozzle" role="button" tabindex="0" title="Nozül çizgisini gizle/göster">
+                <div class="chart-kpi-left">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="var(--nozzle)" stroke-width="2"><path d="M8 3h8v7l-4 7-4-7V3z"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                  <div>
+                    <div class="chart-kpi-val" style="color:var(--nozzle)" id="ck-nozzle">--.-°C</div>
+                    <div class="chart-kpi-sub">Hedef: <span id="ck-nozzle-t">0°C</span></div>
+                  </div>
+                </div>
+                <span class="temp-state" id="ck-nozzle-st">Kapalı</span>
+              </div>
+              <div class="chart-kpi" id="kpi-bed" role="button" tabindex="0" title="Tabla çizgisini gizle/göster">
+                <div class="chart-kpi-left">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="var(--bed)" stroke-width="2"><rect x="3" y="14" width="18" height="4" rx="1"/><path d="M7 10c0-2 1.5-2 1.5-4S7 4 7 4M12 10c0-2 1.5-2 1.5-4S12 4 12 4M17 10c0-2 1.5-2 1.5-4S17 4 17 4"/></svg>
+                  <div>
+                    <div class="chart-kpi-val" style="color:var(--bed)" id="ck-bed">--.-°C</div>
+                    <div class="chart-kpi-sub">Hedef: <span id="ck-bed-t">0°C</span></div>
+                  </div>
+                </div>
+                <span class="temp-state" id="ck-bed-st">Kapalı</span>
+              </div>
+            </div>
+            <div class="chart-wrap"><canvas id="temp-chart"></canvas></div>
+          </div>
+
+          <!-- 2. Bed Mesh Card (30% — Seamless Orthographic 78-85% fill) -->
+          <div class="card">
+            <div class="card-hdr" style="margin-bottom:8px">
+              <div class="card-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+                <span>Bed Mesh</span>
+              </div>
+              <div style="display:flex;gap:4px">
+                <button class="v3d-btn active" id="btn-mesh-3d" style="height:30px;width:32px;font-size:12px">3D</button>
+                <button class="v3d-btn" id="btn-mesh-2d" style="height:30px;width:32px;font-size:12px">2D</button>
+                <button class="v3d-btn active" id="btn-mesh-pts" style="height:30px;width:30px" title="Ölçüm Noktaları">•</button>
+                <button class="v3d-btn" id="btn-mesh-reset" style="height:30px;width:30px" title="Görünümü Sıfırla">↺</button>
+                <button class="v3d-btn" id="btn-mesh-fs" style="height:30px;width:30px" title="Tam Ekran">⛶</button>
+                <button class="v3d-btn" id="btn-mesh-refresh" style="height:30px;width:30px" title="Yenile">↻</button>
+              </div>
+            </div>
+            <div class="mesh-body">
+              <div class="mesh-wrap" id="mesh-mini">
+                <button type="button" class="mesh-fs-exit" id="btn-mesh-fs-exit" title="Tam Ekrandan Çık (ESC)">✕ Çıkış (ESC)</button>
+              </div>
+              <div class="mesh-scale">
+                <span id="mesh-sc-max">+0.50</span>
+                <div class="mesh-scale-bar"></div>
+                <span id="mesh-sc-min">-0.50</span>
+              </div>
+            </div>
+            <div class="mesh-stats">
+              <div class="mstat"><span>Min</span><b id="ms-min">--</b></div>
+              <div class="mstat"><span>Max</span><b id="ms-max">--</b></div>
+              <div class="mstat"><span>Sapma</span><b id="ms-range">--</b></div>
+            </div>
+          </div>
+
+          <!-- 3. Motion Control Card (35% — Circular XY Dial + Z Rail + Digital Coords + Compact Z-Offset) -->
+          <div class="card">
+            <div class="card-hdr" style="margin-bottom:8px">
+              <div class="card-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/></svg>
+                <span data-i18n="motion_title">Hareket Kontrolü</span>
+              </div>
+              <span style="font-size:12px;color:var(--warn)" id="motion-lock-lbl"></span>
+            </div>
+            <div class="motion-v2">
+              <div class="motion-v2-top">
+                <!-- Circular 142px XY controller -->
+                <div class="xy-dial">
+                  <button class="xy-dir up" data-jog="Y+" title="Y+"><span>▲</span><span>Y+</span></button>
+                  <button class="xy-dir down" data-jog="Y-" title="Y-"><span>Y−</span><span>▼</span></button>
+                  <button class="xy-dir left" data-jog="X-" title="X-"><span>◀</span><span>X−</span></button>
+                  <button class="xy-dir right" data-jog="X+" title="X+"><span>▶</span><span>X+</span></button>
+                  <button class="xy-home" data-home="X Y Z" title="Tüm Eksenler Home">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 10l9-7 9 7v11a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1V10z"/></svg>
+                  </button>
+                </div>
+
+                <!-- Separate vertical Z axis rail -->
+                <div class="z-rail">
+                  <button class="z-btn" data-jog="Z+" title="Z+">▲ Z+</button>
+                  <button class="z-btn" data-home="Z" title="Z Home" style="color:var(--accent)">HZ</button>
+                  <button class="z-btn" data-jog="Z-" title="Z-">▼ Z−</button>
+                </div>
+
+                <!-- Digital X/Y/Z coordinate displays -->
+                <div class="coord-stack">
+                  <div class="coord-card"><span class="ax">X</span><span><span class="val" id="pos-x">0.00</span><span class="unit">mm</span></span></div>
+                  <div class="coord-card"><span class="ax">Y</span><span><span class="val" id="pos-y">0.00</span><span class="unit">mm</span></span></div>
+                  <div class="coord-card"><span class="ax">Z</span><span><span class="val" id="pos-z">0.00</span><span class="unit">mm</span></span></div>
+                </div>
+              </div>
+
+              <div class="motion-v2-bottom">
+                <div class="segmented">
+                  <button class="step-btn" data-step="0.1">0.1</button>
+                  <button class="step-btn active" data-step="1">1</button>
+                  <button class="step-btn" data-step="10">10</button>
+                  <button class="step-btn" data-step="100">100</button>
+                </div>
+                <div class="zoff-pill" title="Canlı Z Offset Ayarı">
+                  <button class="zoff-mini" data-zoff-confirm="-0.05">−</button>
+                  <div class="zoff-read"><span>Z-Off</span><b id="val-zoff">0.00</b></div>
+                  <button class="zoff-mini" data-zoff-confirm="+0.05">+</button>
+                  <button class="zoff-mini" id="btn-zoffset-quick" title="Z Offset Düzenle">✎</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: FILES ==================== -->
+      <section class="view" id="view-files">
+        <div class="card">
+          <div class="toolbar-row">
+            <div class="card-title"><span data-i18n="nav_files">Dosyalar</span> <span id="files-count" style="color:var(--text-sec);font-weight:500">(0)</span></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input class="search-input" id="file-search" data-i18n="search_files" aria-label="G-code dosyalarında ara" placeholder="G-code dosyalarında ara...">
+              <select class="v3d-select" id="file-sort" aria-label="Dosya Sıralama" style="height:38px">
+                <option value="date">Tarih (Yeni)</option>
+                <option value="name">Ad (A-Z)</option>
+                <option value="size">Boyut</option>
+              </select>
+              <button class="btn" id="btn-files-select-all">Tümünü Seç</button>
+              <button class="btn btn-danger" id="btn-files-bulk-del" disabled>Seçilenleri Sil (0)</button>
+              <button class="btn active" id="btn-files-grid">Kart</button>
+              <button class="btn" id="btn-files-list">Liste</button>
+              <button class="btn btn-accent" id="btn-files-refresh" data-i18n="refresh">Yenile</button>
+            </div>
+          </div>
+          <div class="dropzone" id="file-dropzone" role="button" tabindex="0">
+            <input type="file" id="file-input" accept=".gcode,.gco,.g" style="display:none">
+            <div data-i18n="drop_hint">G-code dosyasını buraya sürükleyip bırakın veya tıklayın (.gcode)</div>
+            <div id="upload-progress" style="margin-top:6px;color:var(--accent);font-family:var(--mono);font-size:12px"></div>
+          </div>
+          <div id="files-container" class="files-grid"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: CALIBRATION (PREMIUM UI/UX) ==================== -->
+      <section class="view" id="view-calibration">
+        <div class="cal-shell">
+          <div class="card">
+            <div class="card-hdr">
+              <div class="card-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+                <span data-i18n="bed_mesh_page_title">Bed Mesh — Tabla Düzlem Analizi</span>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-accent active" id="btn-cal-3d">3D Yüzey</button>
+                <button class="btn" id="btn-cal-2d">2D Isı Haritası</button>
+                <button class="btn" id="btn-cal-refresh" data-i18n="refresh">Yenile</button>
+                <button class="btn btn-danger" id="btn-cal-clear" data-i18n="clear_mesh">Mesh Sil</button>
+              </div>
+            </div>
+            <div class="mesh-wrap large" id="mesh-large"></div>
+            <div id="mesh-large-stats" style="margin-top:12px;font-size:14px;font-family:var(--mono);color:var(--text-sec)"></div>
+          </div>
+
+          <div class="cal-bottom-grid">
+            <!-- Live Z Offset Studio -->
+            <div class="card">
+              <div class="card-hdr">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="3" x2="12" y2="21"/><polyline points="8 7 12 3 16 7"/><polyline points="8 17 12 21 16 17"/></svg>
+                  <span>Z Offset Mikro Ayar</span>
+                </div>
+                <button class="btn btn-accent" style="height:34px;font-size:12.5px" id="btn-cal-save-z">Kaydet (SAVE)</button>
+              </div>
+              <div class="zoff-studio">
+                <div class="zoff-display">
+                  <div>
+                    <div style="font-size:12px;color:var(--text-sec)">Aktif Z Offset</div>
+                    <div class="zoff-display-val" id="cal-zoff-val">0.000 mm</div>
+                  </div>
+                  <span style="font-size:12px;color:var(--text-sec);text-align:right">Nozül ↔ Tabla<br>Canlı mikro adım</span>
+                </div>
+                <div class="zoff-step-grid">
+                  <button class="zoff-step-btn" data-zoff="-0.05">−0.05</button>
+                  <button class="zoff-step-btn" data-zoff="-0.01">−0.01</button>
+                  <button class="zoff-step-btn" data-zoff="+0.01">+0.01</button>
+                  <button class="zoff-step-btn" data-zoff="+0.05">+0.05</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Automated Calibration Action Tiles -->
+            <div class="card">
+              <div class="card-hdr">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+                  <span data-i18n="autocal_title">Otomatik Kalibrasyon İşlemleri</span>
+                </div>
+              </div>
+              <div class="cal-action-grid">
+                <div class="action-tile">
+                  <div>
+                    <div class="action-tile-hdr">
+                      <div class="action-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="12" y1="3" x2="12" y2="21"/></svg></div>
+                      <span>Auto Bed Leveling</span>
+                    </div>
+                    <p class="action-tile-desc" style="margin-top:8px">5×5 nokta ölçümüyle tabla düzlemini tarar ve yeni mesh oluşturur.</p>
+                  </div>
+                  <button class="btn btn-solid-accent" id="btn-auto-level">Başlat</button>
+                </div>
+                <div class="action-tile warn">
+                  <div>
+                    <div class="action-tile-hdr">
+                      <div class="action-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3h8v7l-4 7-4-7V3z"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>
+                      <span>Nozül Auto PID</span>
+                    </div>
+                    <p class="action-tile-desc" style="margin-top:8px">Hotend sıcaklık kararlılığı için otomatik PID kalibrasyonu çalıştırır.</p>
+                  </div>
+                  <button class="btn" id="btn-pid-nozzle">Kalibre Et</button>
+                </div>
+                <div class="action-tile info">
+                  <div>
+                    <div class="action-tile-hdr">
+                      <div class="action-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="14" width="18" height="4" rx="1"/><path d="M7 10c0-2 1.5-2 1.5-4S7 4 7 4M12 10c0-2 1.5-2 1.5-4S12 4 12 4M17 10c0-2 1.5-2 1.5-4S17 4 17 4"/></svg></div>
+                      <span>Tabla Auto PID</span>
+                    </div>
+                    <p class="action-tile-desc" style="margin-top:8px">Isıtıcı tabla sıcaklık salınımını azaltmak için PID kalibrasyonu yapar.</p>
+                  </div>
+                  <button class="btn" id="btn-pid-bed">Kalibre Et</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: HISTORY ==================== -->
+      <section class="view" id="view-history">
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="nav_history">Baskı Geçmişi</div>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-danger" id="btn-hist-clear">Geçmişi Temizle</button>
+              <button class="btn btn-accent" id="btn-hist-refresh" data-i18n="refresh">Yenile</button>
+            </div>
+          </div>
+          <div style="overflow-x:auto">
+            <table class="data-table">
+              <thead><tr><th>Dosya</th><th>Başlangıç</th><th>Süre</th><th>Filament</th><th>Durum</th><th>İşlem</th></tr></thead>
+              <tbody id="history-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: CONSOLE ==================== -->
+      <section class="view" id="view-console">
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="console_title">G-code Konsolu</div>
+            <button type="button" class="btn" id="btn-console-clear">Temizle</button>
+          </div>
+          <div class="console-box" id="console-box" role="log" aria-live="polite"></div>
+          <div class="console-input-row">
+            <input class="search-input" style="flex:1" id="console-input" aria-label="G-code komutu" placeholder="G-code komutu girin (ör. G28, M105, M114)...">
+            <button class="btn btn-solid-accent" id="btn-console-send" data-i18n="send">Gönder</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: NEBULA SYSTEM CENTER ==================== -->
+      <section class="view" id="view-system">
+        <div class="sys-center">
+          <!-- 1. Page Header -->
+          <div class="sys-hero-hdr">
+            <div>
+              <h1 class="sys-hero-title">NEBULA <span>SYSTEM CENTER</span></h1>
+              <div class="sys-hero-sub">Cihaz yönetimi, sistem sağlığı, kullanım analizi ve teşhis merkezi</div>
+            </div>
+            <div class="sys-hero-right">
+              <div class="state-pill ready" id="sys-conn-pill"><span class="status-dot online" id="sys-conn-dot"></span><span id="sys-conn-lbl">Bağlı</span></div>
+              <span class="sys-ts" id="sys-last-upd">Son güncelleme: --</span>
+              <button class="btn btn-accent" id="btn-sys-refresh">↻ Verileri Yenile</button>
+            </div>
+          </div>
+
+          <!-- Main 2-column layout: Left = System Center, Right = Printer Control Side Rail -->
+          <div class="sys-main-layout">
+            <div class="sys-primary-col">
+              <!-- 2. Top Row: Device Identity + System Health -->
+              <div class="sys-top-grid">
+            <div class="card">
+              <div class="card-hdr">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>
+                  <span>Cihaz Kimliği</span>
+                </div>
+                <span class="status-tag done" id="sys-model-badge">F005</span>
+              </div>
+              <div class="identity-body">
+                <div class="identity-visual">
+                  <img src="assets/printer.svg" alt="Creality Ender-3 V3 KE">
+                </div>
+                <div class="identity-meta">
+                  <div class="identity-name">Creality Ender-3 V3 KE</div>
+                  <div class="identity-grid" id="sys-id-grid"></div>
+                  <div class="fw-badges" id="sys-fw-badges"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                  <span>System Health — Bileşen Teşhisi</span>
+                </div>
+                <span style="font-size:12px;color:var(--text-sec)" id="sys-health-summary">Canlı kontrol</span>
+              </div>
+              <div class="health-grid" id="sys-health-grid"></div>
+            </div>
+          </div>
+
+          <!-- 3. System Resources Telemetry Row (Real data only; unsupported fields labeled honestly) -->
+          <div class="sys-res-grid" id="sys-res-grid"></div>
+
+          <!-- 4. Usage KPIs + Hardware Limits -->
+          <div class="sys-mid-grid">
+            <div class="card">
+              <div class="card-hdr">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                  <span>Toplam Kullanım İstatistikleri</span>
+                </div>
+                <span style="font-size:12px;color:var(--text-sec)" id="sys-hist-note">Gerçek cihaz verisi</span>
+              </div>
+              <div class="kpi-grid" id="sys-kpi-grid"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  <span>Donanım & Çalışma Limitleri (Salt Okunur)</span>
+                </div>
+              </div>
+              <div class="kv-list" id="sys-hw-kv"></div>
+            </div>
+          </div>
+
+          <!-- 5. Service & Maintenance Center + Live System Events -->
+          <div class="sys-bot-grid">
+            <div class="card">
+              <div class="card-hdr">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                  <span>Servis ve Bakım Merkezi</span>
+                </div>
+                <span style="font-size:12px;color:var(--warn)" id="sys-svc-lock"></span>
+              </div>
+              <div class="service-cards">
+                <div class="action-tile">
+                  <div>
+                    <div class="action-tile-hdr">
+                      <div class="action-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></div>
+                      <span>Klipper Yeniden Başlat</span>
+                    </div>
+                    <p class="action-tile-desc" style="margin-top:8px">Klipper ana servisini yeniden başlatır; yapılandırma değişikliklerini uygular.</p>
+                  </div>
+                  <button class="btn btn-accent" id="btn-restart-klipper">Yeniden Başlat</button>
+                </div>
+                <div class="action-tile danger">
+                  <div>
+                    <div class="action-tile-hdr">
+                      <div class="action-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
+                      <span>Firmware Yeniden Başlat</span>
+                    </div>
+                    <p class="action-tile-desc" style="margin-top:8px">MCU ve Klipper bağlantısını sıfırlar. Aktif baskı sırasında devre dışıdır.</p>
+                  </div>
+                  <button class="btn btn-danger" id="btn-restart-fw">Firmware Restart</button>
+                </div>
+                <div class="action-tile warn">
+                  <div>
+                    <div class="action-tile-hdr">
+                      <div class="action-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></div>
+                      <span>Hata Kodunu Temizle</span>
+                    </div>
+                    <p class="action-tile-desc" id="sys-err-desc" style="margin-top:8px">Aktif hata kodu yok. Temizleme fiziksel arızayı gidermez.</p>
+                  </div>
+                  <button class="btn" id="btn-clean-err">Hatayı Temizle</button>
+                </div>
+              </div>
+              <div class="diag-bar">
+                <button class="btn" id="btn-copy-fw">Firmware Bilgisini Kopyala</button>
+                <button class="btn" id="btn-export-diag">Teşhis Raporunu İndir (JSON)</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                  <span>Canlı Sistem Olayları</span>
+                </div>
+              </div>
+              <div class="timeline-list" id="sys-events-list"></div>
+            </div>
+          </div>
+            </div>
+
+            <!-- RIGHT SIDE RAIL: Printer Quick Control & Kinematics -->
+            <aside class="sys-ctrl-rail">
+              <div class="card">
+                <div class="card-hdr">
+                  <div class="card-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+                    <span>Hızlı Sıcaklık Ön Ayarları</span>
+                  </div>
+                </div>
+                <div class="ctrl-btn-grid">
+                  <button class="btn" data-preset-temp="200,60">PLA (200/60°C)</button>
+                  <button class="btn" data-preset-temp="235,80">PETG (235/80°C)</button>
+                  <button class="btn" data-preset-temp="250,100">ABS (250/100°C)</button>
+                  <button class="btn btn-danger" data-preset-temp="0,0">Isıtıcıları Kapat</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-hdr">
+                  <div class="card-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    <span>Motor & Ekstrüder</span>
+                  </div>
+                </div>
+                <div class="ctrl-btn-grid">
+                  <button class="btn" id="btn-motor-off" data-i18n="disable_motors">Motorları Kapat</button>
+                  <button class="btn" id="btn-save-para">Kaydet (SAVE)</button>
+                  <button class="btn" id="btn-extrude-in">Extrude +10mm</button>
+                  <button class="btn" id="btn-extrude-out">Retract -10mm</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-hdr">
+                  <div class="card-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                    <span>Kinematik Limitler</span>
+                  </div>
+                </div>
+                <div class="kv-list" id="kinematics-kv"></div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: SETTINGS ==================== -->
+      <section class="view" id="view-settings">
+        <div class="card" style="max-width:600px">
+          <div class="card-hdr"><div class="card-title" data-i18n="settings_title">NEBULA CONTROL Ayarları</div></div>
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <label style="display:flex;flex-direction:column;gap:6px">
+              <span style="color:var(--text-sec);font-size:13px">Yazıcı IP Adresi (Nebula Pad)</span>
+              <input class="search-input" id="set-printer-ip" placeholder="192.168.x.x">
+            </label>
+            <label style="display:flex;flex-direction:column;gap:6px">
+              <span style="color:var(--text-sec);font-size:13px">Canlı Kamera Akış URL'si (ESP32-S3 veya Nebula :8080)</span>
+              <input class="search-input" id="set-cam-url" placeholder="http://192.168.x.x:81/stream">
+            </label>
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
+              <input type="checkbox" id="set-perf-mode">
+              <span data-i18n="perf_mode">Performans Modu (Hafif 3D / Eski Tablet)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
+              <input type="checkbox" id="set-alerts">
+              <span>Baskı Bitişi / Filament / Hata Masaüstü Bildirimi & Sesli Uyarı</span>
+            </label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-solid-accent" id="btn-save-settings" data-i18n="save">Kaydet</button>
+              <button type="button" class="btn" id="btn-use-esp32-cam">ESP32-S3 Kamera Preset</button>
+              <button class="btn" id="btn-use-nebula-cam">Stok Nebula (:8080)</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- UNIVERSAL MODAL -->
+  <div class="modal-backdrop" id="modal-backdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-hdr">
+        <span id="modal-title">Ayar</span>
+        <button type="button" class="icon-btn" style="height:30px;min-width:30px" id="modal-close" title="Kapat" aria-label="Kapat">✕</button>
+      </div>
+      <div id="modal-body"></div>
+      <div class="modal-actions" id="modal-actions"></div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toast-stack" role="status" aria-live="polite"></div>
+
+  <!-- Local vendor & modules (ZERO CDN) -->
+  <script src="vendor/three.min.js?v=20261220b"></script>
+  <script src="js/i18n.js?v=20261220b"></script>
+  <script src="js/api.js?v=20261220b"></script>
+  <script src="js/viewer3d.js?v=20261220b"></script>
+  <script src="js/charts.js?v=20261220b"></script>
+  <script src="js/app.js?v=20261220b"></script>
+</body>
+</html>

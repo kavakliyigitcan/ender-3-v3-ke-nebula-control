@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" fill="none" stroke-linejoin="round">
+ <title>Nebula Control • FDM printer</title>
+ <path fill="#17212b" stroke="#647689" stroke-width="2" d="M15 131l42-28h98l12 36-38 24H15z"/>
+ <path stroke="#536576" stroke-width="12" d="M38 130V31H142V130"/>
+ <path stroke="#a6b7c7" stroke-width="3" d="M38 128V31H142V126"/>
+ <path fill="#303f50" stroke="#95a9bc" d="M28 129l28-21h91l-27 21z"/>
+ <path stroke="#70e5c0" stroke-width="2" fill="#226156" d="M64 117V94l17-10h26v21l-17 12z"/>
+ <path stroke="#70e5c0" stroke-width="2" d="M64 94h26l17-10M90 94v23M64 102h26l17-10M64 110h26l17-10"/>
+ <path stroke="#8298ad" stroke-width="8" d="M29 60h122"/>
+ <path fill="#16212c" stroke="#cad9e7" stroke-width="2" d="M64 46h31v29H64z"/>
+ <circle cx="79.5" cy="60" r="9" stroke="#70e5c0" stroke-width="3"/>
+ <path fill="#ffc768" d="M73 76h13l-6 9z"/>
+ <path fill="#0c1724" stroke="#8298ad" stroke-width="2" d="M132 119l31-17 7 30-31 17z"/>
+ <path stroke="#70e5c0" stroke-width="3" d="M141 123l16-9m-14 16 11-6M27 148h18"/>
+</svg>

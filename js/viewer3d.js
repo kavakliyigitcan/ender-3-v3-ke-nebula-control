@@ -1,0 +1,960 @@
+/* NEBULA CONTROL — Interactive Three.js 3D G-code Viewer v4 (CCW shaded ribbons, studio lighting, GPU progress shader) */
+(function() {
+  const BED_W = 220, BED_D = 220, BED_H = 240;
+  const MAX_EXCLUDED = 64;
+
+  const VERT_SHADER = `
+    attribute vec4 aMeta; // x=layer, y=seqNorm, z=type, w=speedNorm
+    attribute float aObjId;
+    varying vec3 vNormal;
+    varying vec3 vViewPos;
+    varying vec4 vMeta;
+    varying float vObjId;
+    varying float vWorldY;
+    void main() {
+      vMeta = aMeta;
+      vObjId = aObjId;
+      vWorldY = position.y;
+      vNormal = normalize(normalMatrix * normal);
+      vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+      vViewPos = -mvPos.xyz;
+      gl_Position = projectionMatrix * mvPos;
+    }
+  `;
+
+  // Pass 0 = solid printed/preview, Pass 1 = depth-tested translucent ghost, Pass 2 = ghost depth prepass
+  const FRAG_SHADER = `
+    precision highp float;
+    uniform int uPass;
+    uniform int uColorMode;      // 0=progress, 1=type, 2=speed, 3=layer
+    uniform int uIsPrinting;
+    uniform float uDoneLayer;
+    uniform float uDoneSeq;
+    uniform float uHeadSeq;
+    uniform float uTrailSpan;
+    uniform float uMaxVisLayer;
+    uniform float uTotalLayers;
+    uniform float uLayerH;
+    uniform float uExcludedIds[${MAX_EXCLUDED}];
+    uniform int uExcludedCount;
+
+    varying vec3 vNormal;
+    varying vec3 vViewPos;
+    varying vec4 vMeta;
+    varying float vObjId;
+    varying float vWorldY;
+
+    bool isExcluded(float id) {
+      if (id < 0.5 || uExcludedCount <= 0) return false;
+      for (int i = 0; i < ${MAX_EXCLUDED}; i++) {
+        if (i >= uExcludedCount) break;
+        if (abs(id - uExcludedIds[i]) < 0.25) return true;
+      }
+      return false;
+    }
+
+    void main() {
+      float lyr = vMeta.x;
+      float seq = vMeta.y;
+      float tp  = vMeta.z;
+      float spd = vMeta.w;
+
+      if (lyr > uMaxVisLayer + 0.01) discard;
+
+      bool isDone = true;
+      bool isCurr = false;
+      if (uIsPrinting == 1) {
+        if (uHeadSeq >= 0.0) {
+          // Path-locked segment-exact live tracking (works on Layer 1 when Creality still reports layer=0!)
+          isDone = seq <= uHeadSeq;
+          isCurr = isDone && (uHeadSeq - seq) <= uTrailSpan;
+        } else {
+          float effLayer = max(uDoneLayer, 1.0);
+          isDone = lyr < effLayer - 0.1;
+          isCurr = false;
+        }
+      }
+
+      if (uPass == 0) {
+        if (uIsPrinting == 1 && uColorMode == 0 && !isDone && !isCurr) discard;
+      } else {
+        if (uIsPrinting == 0 || uColorMode != 0 || isDone || isCurr) discard;
+        if (tp > 2.5 && tp < 3.5) discard;       // hide internal infill in ghost shell
+        if (uPass == 2) { gl_FragColor = vec4(0.0); return; }
+      }
+
+      // ---- Studio lighting (view-space): key + cool rim + warm fill + Blinn-Phong + fresnel sheen ----
+      vec3 N = normalize(gl_FrontFacing ? vNormal : -vNormal);
+      vec3 V = normalize(vViewPos);
+      vec3 L1 = normalize(vec3(0.55, 0.85, 0.50));
+      vec3 L2 = normalize(vec3(-0.65, 0.35, -0.55));
+      vec3 L3 = normalize(vec3(-0.40, 0.50, 0.70));
+      float d1 = max(dot(N, L1), 0.0);
+      float d2 = max(dot(N, L2), 0.0);
+      float d3 = max(dot(N, L3), 0.0);
+      vec3 H = normalize(L1 + V);
+      float spec = pow(max(dot(N, H), 0.0), 36.0) * 0.34;
+      float hemi = 0.30 + 0.20 * N.y;
+      float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
+      float ridge = 0.93 + 0.07 * sin(fract(vWorldY / max(0.08, uLayerH)) * 6.28318);
+
+      if (uPass == 1) {
+        vec3 ghostBase = vec3(0.30, 0.36, 0.42) * (0.92 + 0.08 * mod(lyr, 2.0));
+        if (isExcluded(vObjId)) ghostBase = vec3(0.62, 0.20, 0.20);
+        vec3 gl = ghostBase * (0.45 + d1 * 0.65 + d2 * 0.25) * ridge + vec3(spec * 0.85) + vec3(0.18, 0.24, 0.28) * fres;
+        gl_FragColor = vec4(gl, 0.34 + fres * 0.26);
+        return;
+      }
+
+      vec3 baseCol = vec3(0.16, 0.92, 0.14);
+      if (isExcluded(vObjId)) {
+        baseCol = vec3(0.94, 0.24, 0.24);
+      } else if (uColorMode == 0) {
+        if (uIsPrinting == 1) {
+          if (isCurr) { baseCol = vec3(0.68, 1.0, 0.40); spec *= 1.5; }
+          else baseCol = vec3(0.16 + mod(lyr, 2.0) * 0.04, 0.92 - mod(lyr, 2.0) * 0.03, 0.14);
+        } else {
+          if (abs(lyr - uMaxVisLayer) < 0.5) baseCol = vec3(0.64, 1.0, 0.36);
+          else baseCol = vec3(0.17 + mod(lyr, 2.0) * 0.04, 0.90 - mod(lyr, 2.0) * 0.03, 0.12);
+        }
+      } else if (uColorMode == 1) {
+        if (tp < 0.5)       baseCol = vec3(0.58, 0.66, 0.74);
+        else if (tp < 1.5)  baseCol = vec3(0.22, 0.98, 0.10);
+        else if (tp < 2.5)  baseCol = vec3(0.30, 0.76, 1.00);
+        else if (tp < 3.5)  baseCol = vec3(1.00, 0.68, 0.14);
+        else if (tp < 4.5)  baseCol = vec3(0.98, 0.82, 0.10);
+        else if (tp < 5.5)  baseCol = vec3(0.66, 0.54, 0.98);
+        else                baseCol = vec3(0.45, 0.92, 0.62);
+      } else if (uColorMode == 2) {
+        baseCol = vec3(spd, 1.0 - abs(spd - 0.5) * 1.35, 1.0 - spd);
+      } else {
+        float t = clamp(lyr / max(1.0, uTotalLayers), 0.0, 1.0);
+        baseCol = vec3(0.14 + t * 0.22, 0.55 + t * 0.45, 0.95 - t * 0.85);
+      }
+
+      vec3 lit = baseCol * (hemi + d1 * 0.66 + d2 * 0.20 + d3 * 0.12) * ridge + vec3(spec) + baseCol * fres * 0.14;
+      gl_FragColor = vec4(lit, 1.0);
+    }
+  `;
+
+  function makeAxisLabel(text, color) {
+    const c = document.createElement("canvas");
+    c.width = 64; c.height = 64;
+    const ctx = c.getContext("2d");
+    ctx.font = "800 42px Inter, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = color;
+    ctx.fillText(text, 32, 34);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+    sp.scale.set(16, 16, 1);
+    return sp;
+  }
+
+  function makeBedTexture() {
+    const c = document.createElement("canvas");
+    c.width = 1024; c.height = 1024;
+    const ctx = c.getContext("2d");
+
+    const grad = ctx.createRadialGradient(512, 490, 60, 512, 512, 720);
+    grad.addColorStop(0, "#1D252A");
+    grad.addColorStop(1, "#12171B");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1024, 1024);
+
+    for (let i = 0; i < 9000; i++) {
+      const gx = (i * 173 + 31) % 1024;
+      const gy = (i * 317 + 79) % 1024;
+      ctx.fillStyle = (i & 1) ? "rgba(255,255,255,0.028)" : "rgba(0,0,0,0.06)";
+      ctx.fillRect(gx, gy, 2, 2);
+    }
+
+    const step = 1024 / 22;
+    for (let i = 0; i <= 22; i++) {
+      const p = i * step;
+      const major = i % 5 === 0 || i === 0 || i === 22;
+      ctx.strokeStyle = major ? "rgba(148,163,184,0.34)" : "rgba(148,163,184,0.12)";
+      ctx.lineWidth = major ? 2 : 1;
+      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, 1024); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(1024, p); ctx.stroke();
+    }
+
+    ctx.fillStyle = "rgba(148,163,184,0.58)";
+    ctx.font = "600 18px monospace";
+    ctx.textAlign = "center";
+    for (const mm of [50, 100, 150, 200]) {
+      const px = (mm / 220) * 1024;
+      ctx.fillText(String(mm), px, 1006);
+      ctx.save();
+      ctx.textAlign = "left";
+      ctx.fillText(String(mm), 12, 1024 - px + 6);
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = "rgba(57,255,20,0.68)";
+    ctx.lineWidth = 7;
+    ctx.strokeRect(4, 4, 1016, 1016);
+
+    ctx.fillStyle = "rgba(241,245,249,0.82)";
+    ctx.font = "800 46px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("CREALITY", 512, 956);
+    ctx.fillStyle = "rgba(148,163,184,0.58)";
+    ctx.font = "600 19px Inter, sans-serif";
+    ctx.fillText("ENDER-3 V3 KE  •  220 × 220 × 240 mm", 512, 906);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.anisotropy = 8;
+    return tex;
+  }
+
+  class GcodeViewer3D {
+    constructor(containerEl, opts = {}) {
+      this.el = containerEl;
+      this.opts = opts;
+      this.perfMode = localStorage.getItem("nc_perf_mode") === "1";
+      this.webglOk = false;
+      this.dirty = true;
+      this.toolMode = "orbit";
+      this.colorMode = "progress";
+      this.showTravel = false;
+      this.followLive = true;
+      this.followNozzle = false;
+      this.maxVisibleLayer = 99999;
+      this.liveLayer = 0;
+      this.liveProgress = 0;
+      this.isPrinting = false;
+      this.excludedSet = new Set();
+      this.selectedObject = null;
+      this.parsed = null;
+      this.worker = null;
+      this.pendingReject = null;
+      this.reqId = 0;
+      this.rafId = 0;
+      this.userMoved = false;
+      this.destroyed = false;
+      this.lastTick = performance.now();
+      this.excludedBuf = new Float32Array(MAX_EXCLUDED);
+
+      const Vector = typeof THREE !== "undefined" ? THREE.Vector3 : class {
+        constructor(x=0,y=0,z=0){ this.set(x,y,z); }
+        set(x,y,z){ Object.assign(this,{x,y,z}); return this; }
+        copy(v){ return this.set(v.x,v.y,v.z); }
+      };
+      this.nozzleTarget = new Vector();
+      this.nozzleCurrent = new Vector();
+      this.nozzleHasPos = false;
+      this.pendingJump = null; this.headSegIdx = -1;
+      this.headSegT = 0;
+      this.onExtrusionPath = false;
+      this.prevWsPos = null;
+      this.prevWsTimeMs = 0;
+      this.lastWsMatchMs = 0;
+      this.lastWsPosKey = "";
+      this.currentObjectName = "";
+      this.activePrintLayer = 0;
+
+      this.target = new Vector(BED_W / 2, 16, -BED_D / 2);
+      this.spherical = { radius: 420, theta: Math.PI * 0.21, phi: Math.PI * 0.34 };
+
+      this.init();
+    }
+
+    init() {
+      if (typeof THREE === "undefined") { this.init2DFallback(); return; }
+      try {
+        this.renderer = new THREE.WebGLRenderer({ antialias: !this.perfMode, alpha: false, powerPreference: "high-performance" });
+        this.renderer.setPixelRatio(this.perfMode ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+        this.renderer.setClearColor(0x0b0f11, 1);
+        this.el.appendChild(this.renderer.domElement);
+        this.renderer.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); });
+        this.renderer.domElement.addEventListener("webglcontextrestored", () => { this.dirty = true; });
+        this.webglOk = true;
+      } catch (_) {
+        this.init2DFallback();
+        return;
+      }
+
+      this.scene = new THREE.Scene();
+      this.camera = new THREE.PerspectiveCamera(28, 1, 1, 4500);
+
+      this.bedTexture = makeBedTexture();
+      const bedGeo = new THREE.PlaneGeometry(BED_W, BED_D);
+      const bedMat = new THREE.MeshBasicMaterial({ map: this.bedTexture });
+      this.bedMesh = new THREE.Mesh(bedGeo, bedMat);
+      this.bedMesh.rotation.x = -Math.PI / 2;
+      this.bedMesh.position.set(BED_W / 2, 0, -BED_D / 2);
+      this.scene.add(this.bedMesh);
+
+      const baseGeo = new THREE.BoxGeometry(BED_W + 4, 4, BED_D + 4);
+      const baseMat = new THREE.MeshBasicMaterial({ color: 0x10161a });
+      const base = new THREE.Mesh(baseGeo, baseMat);
+      base.position.set(BED_W / 2, -2.2, -BED_D / 2);
+      this.scene.add(base);
+
+      const boxGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(BED_W, BED_H, BED_D));
+      const boxMat = new THREE.LineBasicMaterial({ color: 0x2b353b, transparent: true, opacity: 0.22 });
+      this.volBox = new THREE.LineSegments(boxGeo, boxMat);
+      this.volBox.position.set(BED_W / 2, BED_H / 2, -BED_D / 2);
+      this.scene.add(this.volBox);
+
+      const addAxis = (dir, len, hex, lbl, lblCol) => {
+        const arrow = new THREE.ArrowHelper(dir.clone().normalize(), new THREE.Vector3(-4, 0.6, 4), len, hex, 11, 6);
+        this.scene.add(arrow);
+        const sp = makeAxisLabel(lbl, lblCol);
+        sp.position.copy(dir.clone().normalize().multiplyScalar(len + 12)).add(new THREE.Vector3(-4, 0.6, 4));
+        this.scene.add(sp);
+      };
+      addAxis(new THREE.Vector3(1, 0, 0), 54, 0xef4444, "X", "#EF4444");
+      addAxis(new THREE.Vector3(0, 0, -1), 54, 0x39ff14, "Y", "#39FF14");
+      addAxis(new THREE.Vector3(0, 1, 0), 54, 0x3b82f6, "Z", "#55C8FF");
+
+      // Nozzle indicator: fully transparent-bucket meshes, always rendered above the ghost shell
+      this.nozzleGroup = new THREE.Group();
+      const mk = (geo, color, order, extra) => {
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial(Object.assign({ color, transparent: true, depthTest: false, depthWrite: false }, extra || {})));
+        m.renderOrder = order;
+        return m;
+      };
+      const tipGeo = new THREE.ConeGeometry(2.2, 5.5, 16);
+      tipGeo.rotateX(Math.PI);
+      tipGeo.translate(0, 2.75, 0);
+      const bodyGeo = new THREE.CylinderGeometry(3.2, 2.2, 5.0, 16);
+      bodyGeo.translate(0, 8.0, 0);
+      const ringGeo = new THREE.RingGeometry(2.8, 4.2, 24);
+      ringGeo.rotateX(-Math.PI / 2);
+      ringGeo.translate(0, 0.35, 0);
+      this.nozzleGroup.add(
+        mk(bodyGeo, 0x334155, 11),
+        mk(tipGeo, 0xffb020, 12),
+        mk(ringGeo, 0x39ff14, 13, { side: THREE.DoubleSide, opacity: 0.88 })
+      );
+      if (this.nozzleGroup) this.nozzleGroup.visible = false;
+      this.scene.add(this.nozzleGroup);
+
+      this.modelGroup = new THREE.Group();
+      this.scene.add(this.modelGroup);
+      this.objBoxGroup = new THREE.Group();
+      this.scene.add(this.objBoxGroup);
+
+      this.bindPointer();
+      this.resize();
+      if (typeof ResizeObserver !== "undefined") {
+        let raf = 0;
+        this.ro = new ResizeObserver(() => {
+          if (raf) cancelAnimationFrame(raf);
+          raf = requestAnimationFrame(() => { raf = 0; this.resize(); });
+        });
+        this.ro.observe(this.el);
+      } else {
+        this._winResize = () => this.resize();
+        window.addEventListener("resize", this._winResize);
+      }
+      this.frameBed();
+      this.startLoop();
+    }
+
+    init2DFallback() {
+      this.webglOk = false;
+      if (!this.el?.appendChild) return;
+      this.canvas2d = document.createElement("canvas");
+      this.el.appendChild(this.canvas2d);
+      this.ctx2d = this.canvas2d.getContext("2d");
+      if (typeof ResizeObserver !== "undefined") {
+        this.ro = new ResizeObserver(() => this.resize());
+        this.ro.observe(this.el);
+      } else {
+        this._winResize = () => this.resize();
+        window.addEventListener("resize", this._winResize);
+      }
+      this.resize();
+    }
+
+    resize() {
+      const w = this.el.clientWidth || 640;
+      const h = this.el.clientHeight || 420;
+      if (this.webglOk) {
+        this.renderer.setSize(w, h, false);
+        this.camera.aspect = w / h;
+        this.camera.updateProjectionMatrix();
+        if (!this.userMoved) this.frameModelOrBed(); // keep manual pan/zoom intact once the user touched the camera
+        this.dirty = true;
+      } else if (this.canvas2d) {
+        this.canvas2d.width = w;
+        this.canvas2d.height = h;
+        this.render2D();
+      }
+    }
+
+    fitBox(minX, maxX, minY, maxY, minZ, maxZ, pad = 1.22) {
+      if (!this.webglOk) return;
+      const cx = (minX + maxX) / 2;
+      const cy = (minZ + maxZ) / 2;
+      const cz = -(minY + maxY) / 2;
+      this.target.set(cx, cy, cz);
+
+      const { theta, phi } = this.spherical;
+      const dir = new THREE.Vector3(
+        Math.sin(phi) * Math.sin(theta),
+        Math.cos(phi),
+        Math.sin(phi) * Math.cos(theta)
+      ).normalize();
+      const upWorld = new THREE.Vector3(0, 1, 0);
+      const right = new THREE.Vector3().crossVectors(upWorld, dir).normalize();
+      const up = new THREE.Vector3().crossVectors(dir, right).normalize();
+
+      const xs = [minX, maxX], ys = [minZ, maxZ], zs = [-minY, -maxY];
+      let maxW = 1, maxH = 1, maxDepth = 0;
+      const v = new THREE.Vector3();
+      for (const x of xs) for (const y of ys) for (const z of zs) {
+        v.set(x - cx, y - cy, z - cz);
+        const pw = Math.abs(v.dot(right));
+        const ph = Math.abs(v.dot(up));
+        const pd = v.dot(dir);
+        if (pw > maxW) maxW = pw;
+        if (ph > maxH) maxH = ph;
+        if (pd > maxDepth) maxDepth = pd;
+      }
+
+      const vFov = (this.camera.fov * Math.PI) / 180;
+      const tanV = Math.tan(vFov / 2);
+      const tanH = tanV * (this.camera.aspect || 1.5);
+      const distV = (maxH * pad) / tanV;
+      const distH = (maxW * pad) / tanH;
+      this.spherical.radius = Math.max(60, Math.min(1100, Math.max(distV, distH) + maxDepth * 0.65));
+      this.updateCamera();
+    }
+
+    frameBed() {
+      this.spherical.theta = Math.PI * 0.21;
+      this.spherical.phi = Math.PI * 0.34;
+      this.fitBox(-6, BED_W + 6, -6, BED_D + 6, 0, 26, 1.24);
+    }
+
+    frameModelOrBed() {
+      if (this.parsed && this.parsed.meta.bounds.maxX > this.parsed.meta.bounds.minX) {
+        const b = this.parsed.meta.bounds;
+        const span = Math.max(b.maxX - b.minX, b.maxY - b.minY, b.maxZ, 36);
+        const margin = Math.max(18, span * 0.35);
+        const minX = Math.max(0, b.minX - margin), maxX = Math.min(BED_W, b.maxX + margin);
+        const minY = Math.max(0, b.minY - margin), maxY = Math.min(BED_D, b.maxY + margin);
+        this.fitBox(minX, maxX, minY, maxY, 0, Math.max(12, b.maxZ + 6), 1.26);
+      } else {
+        this.frameBed();
+      }
+    }
+
+    bindPointer() {
+      const dom = this.renderer.domElement;
+      dom.style.cursor = "grab";
+      let dragging = false, btn = 0, lx = 0, ly = 0, moved = false;
+      dom.addEventListener("contextmenu", (e) => e.preventDefault());
+      dom.addEventListener("pointerdown", (e) => {
+        dragging = true; btn = e.button; lx = e.clientX; ly = e.clientY; moved = false;
+        dom.style.cursor = "grabbing";
+        try { dom.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+      dom.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - lx, dy = e.clientY - ly;
+        if (Math.abs(dx) + Math.abs(dy) > 2) { moved = true; this.userMoved = true; }
+        lx = e.clientX; ly = e.clientY;
+        const isPan = btn === 2 || e.shiftKey || this.toolMode === "pan";
+        if (isPan) {
+          const scale = this.spherical.radius * 0.0014;
+          const right = new THREE.Vector3(), up = new THREE.Vector3();
+          this.camera.matrix.extractBasis(right, up, new THREE.Vector3());
+          this.target.addScaledVector(right, -dx * scale);
+          this.target.addScaledVector(up, dy * scale);
+        } else {
+          this.spherical.theta -= dx * 0.007;
+          this.spherical.phi = Math.max(0.08, Math.min(Math.PI * 0.49, this.spherical.phi - dy * 0.007));
+        }
+        this.updateCamera();
+      });
+      const endDrag = (e) => {
+        if (dragging && !moved && this.toolMode === "select") this.pickObject(e);
+        dragging = false;
+        dom.style.cursor = this.toolMode === "select" ? "pointer" : (this.toolMode === "pan" ? "move" : "grab");
+      };
+      dom.addEventListener("pointerup", endDrag);
+      dom.addEventListener("pointercancel", endDrag);
+      dom.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        this.userMoved = true;
+        this.spherical.radius = Math.max(45, Math.min(1100, this.spherical.radius * (e.deltaY > 0 ? 1.1 : 0.9)));
+        this.updateCamera();
+      }, { passive: false });
+    }
+
+    updateCamera() {
+      if (!this.webglOk) return;
+      const { radius, theta, phi } = this.spherical;
+      this.camera.position.set(
+        this.target.x + radius * Math.sin(phi) * Math.sin(theta),
+        this.target.y + radius * Math.cos(phi),
+        this.target.z + radius * Math.sin(phi) * Math.cos(theta)
+      );
+      this.camera.lookAt(this.target);
+      this.dirty = true;
+    }
+
+    setPreset(name) {
+      this.userMoved = false;
+      if (name === "iso") { this.spherical.theta = Math.PI * 0.21; this.spherical.phi = Math.PI * 0.34; this.frameModelOrBed(); return; }
+      if (name === "top") { this.spherical.theta = 0; this.spherical.phi = 0.06; }
+      else if (name === "front") { this.spherical.theta = 0; this.spherical.phi = Math.PI * 0.46; }
+      else if (name === "side") { this.spherical.theta = Math.PI * 0.5; this.spherical.phi = Math.PI * 0.46; }
+      this.updateCamera();
+    }
+
+    zoom(mult) {
+      this.userMoved = true;
+      this.spherical.radius = Math.max(45, Math.min(1100, this.spherical.radius * mult));
+      this.updateCamera();
+    }
+
+    setToolMode(mode) {
+      this.toolMode = mode;
+      if (this.webglOk) this.renderer.domElement.style.cursor = mode === "select" ? "pointer" : (mode === "pan" ? "move" : "grab");
+    }
+    setColorMode(mode) { this.colorMode = mode; this.updateUniforms(); }
+    setPerfMode(enabled) {
+      this.perfMode = !!enabled;
+      localStorage.setItem("nc_perf_mode", this.perfMode ? "1" : "0");
+      if (this.webglOk) {
+        this.renderer.setPixelRatio(this.perfMode ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+        this.dirty = true;
+      }
+    }
+
+    startLoop() {
+      const tick = (now) => {
+        if (this.destroyed) return;
+        this.rafId = requestAnimationFrame(tick);
+        if (document.hidden) { this.lastTick = now; return; }
+        const dt = Math.min(0.1, Math.max(0.001, (now - this.lastTick) / 1000));
+        this.lastTick = now;
+
+        if (this.nozzleGroup && this.nozzleGroup.visible && this.nozzleHasPos) {
+          if (this.followNozzle && this.target.distanceToSquared(this.nozzleCurrent) > 0.0004) {
+            this.target.lerp(this.nozzleCurrent, 1 - Math.exp(-14 * dt));
+            this.updateCamera();
+          }
+        }
+
+        if (!this.dirty) return;
+        this.dirty = false;
+        this.renderer.render(this.scene, this.camera);
+        if (this.pendingFrameStamp != null) {
+          const stamp = this.pendingFrameStamp;
+          this.pendingFrameStamp = null;
+          this.opts?.onFrame?.(stamp, performance.now() - stamp);
+        }
+      };
+      this.rafId = requestAnimationFrame(tick);
+    }
+
+    clearModel() {
+      this.parsed = null;
+      this.selectedObject = null;
+      this.solidMat = this.ghostDepthMat = this.ghostMat = null;
+      this.solidMesh = this.ghostDepthMesh = this.ghostMesh = null;
+      this.travelLines = null;
+      this.userMoved = false;
+      this.pendingJump = null; this.headSegIdx = -1;
+      this.headSegT = 0;
+      this.onExtrusionPath = false;
+      this.lastWsPosKey = "";
+      this.activePrintLayer = 0;
+      if (this.opts.onObjectSelect) this.opts.onObjectSelect(null);
+      if (this.webglOk) {
+        const disposedGeos = new Set();
+        const disposeChild = (ch) => {
+          if (ch.geometry && !disposedGeos.has(ch.geometry)) { ch.geometry.dispose(); disposedGeos.add(ch.geometry); }
+          if (ch.material) ch.material.dispose();
+        };
+        while (this.modelGroup.children.length) disposeChild(this.modelGroup.children.pop());
+        while (this.objBoxGroup.children.length) disposeChild(this.objBoxGroup.children.pop());
+        this.frameBed();
+      } else {
+        this.render2D();
+      }
+    }
+
+    loadGcodeUrl(url, onProgress) { return this.runWorker({ url, perfMode: this.perfMode }, onProgress); }
+    loadGcodeText(text, onProgress) { return this.runWorker({ text, perfMode: this.perfMode }, onProgress); }
+
+    killWorker(reason) {
+      if (this.worker) { try { this.worker.terminate(); } catch (_) {} this.worker = null; }
+      if (this.pendingReject) { const rj = this.pendingReject; this.pendingReject = null; rj(new Error(reason || "İptal edildi")); }
+    }
+
+    runWorker(payload, onProgress) {
+      return new Promise((resolve, reject) => {
+        this.killWorker("Yeni yükleme başlatıldı");
+        const worker = new Worker("workers/gcode-worker.js?v=20261220b");
+        this.worker = worker;
+        this.pendingReject = reject;
+        const id = ++this.reqId;
+        const finish = () => { if (this.worker === worker) { try { worker.terminate(); } catch (_) {} this.worker = null; this.pendingReject = null; } };
+        worker.onmessage = (ev) => {
+          const m = ev.data;
+          if (m.id !== id) return;
+          if (m.type === "progress" && onProgress) onProgress(m.pct, m.msg);
+          else if (m.type === "done") { finish(); try { this.buildFromParsed(m.data); resolve(m.data); } catch (err) { reject(err); } }
+          else if (m.type === "error") { finish(); reject(new Error(m.error)); }
+        };
+        worker.onerror = (e) => { finish(); reject(new Error(e.message || "Worker error")); };
+        worker.postMessage({ id, ...payload });
+      });
+    }
+
+    buildFromParsed(data) {
+      this.clearModel();
+      this.parsed = data;
+      this.maxVisibleLayer = data.meta.totalLayers || 1;
+      if (!this.webglOk) { this.render2D(); return; }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
+      geo.setAttribute("normal", new THREE.BufferAttribute(data.normals, 3));
+      geo.setAttribute("aMeta", new THREE.BufferAttribute(data.metaAttr, 4));
+      geo.setAttribute("aObjId", new THREE.BufferAttribute(data.objAttr, 1));
+      geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
+
+      const lh = Math.max(0.08, data.meta.layerHeight || 0.2);
+      const trailSpan = Math.min(0.018, Math.max(0.0015, 48 / Math.max(1, data.segCount)));
+      const makeUniforms = (pass) => ({
+        uPass: { value: pass },
+        uColorMode: { value: 0 },
+        uIsPrinting: { value: 0 },
+        uDoneLayer: { value: 0 },
+        uDoneSeq: { value: 0 },
+        uHeadSeq: { value: -1.0 },
+        uTrailSpan: { value: trailSpan },
+        uMaxVisLayer: { value: this.maxVisibleLayer },
+        uTotalLayers: { value: Math.max(1, data.meta.totalLayers || 1) },
+        uLayerH: { value: lh },
+        uExcludedIds: { value: this.excludedBuf },
+        uExcludedCount: { value: 0 }
+      });
+
+      this.solidMat = new THREE.ShaderMaterial({
+        vertexShader: VERT_SHADER, fragmentShader: FRAG_SHADER, uniforms: makeUniforms(0),
+        side: THREE.DoubleSide, transparent: false, depthWrite: true
+      });
+      this.solidMesh = new THREE.Mesh(geo, this.solidMat);
+      this.solidMesh.renderOrder = 1;
+      this.modelGroup.add(this.solidMesh);
+
+      this.ghostDepthMat = new THREE.ShaderMaterial({
+        vertexShader: VERT_SHADER, fragmentShader: FRAG_SHADER, uniforms: makeUniforms(2),
+        side: THREE.DoubleSide, colorWrite: false, depthWrite: true, transparent: false
+      });
+      this.ghostDepthMesh = new THREE.Mesh(geo, this.ghostDepthMat);
+      this.ghostDepthMesh.renderOrder = 2;
+      this.modelGroup.add(this.ghostDepthMesh);
+
+      this.ghostMat = new THREE.ShaderMaterial({
+        vertexShader: VERT_SHADER, fragmentShader: FRAG_SHADER, uniforms: makeUniforms(1),
+        side: THREE.DoubleSide, transparent: true, depthWrite: false, depthFunc: THREE.LessEqualDepth
+      });
+      this.ghostMesh = new THREE.Mesh(geo, this.ghostMat);
+      this.ghostMesh.renderOrder = 3;
+      this.modelGroup.add(this.ghostMesh);
+
+      if (data.travelCount > 0) {
+        const tGeo = new THREE.BufferGeometry();
+        tGeo.setAttribute("position", new THREE.BufferAttribute(data.travelPositions, 3));
+        this.travelLines = new THREE.LineSegments(tGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22 }));
+        this.travelLines.visible = this.showTravel;
+        this.modelGroup.add(this.travelLines);
+      }
+
+      for (const ob of data.objects) {
+        if (ob.maxX <= ob.minX) continue;
+        const bGeo = new THREE.BoxGeometry(Math.max(2, ob.maxX - ob.minX), Math.max(2, ob.maxZ - ob.minZ), Math.max(2, ob.maxY - ob.minY));
+        const mesh = new THREE.Mesh(bGeo, new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.0, depthWrite: false }));
+        mesh.position.set((ob.minX + ob.maxX) / 2, (ob.minZ + ob.maxZ) / 2, -(ob.minY + ob.maxY) / 2);
+        mesh.userData = { objId: ob.id, objName: ob.name };
+        this.objBoxGroup.add(mesh);
+      }
+
+      this.frameModelOrBed();
+      this.updateUniforms();
+    }
+
+    // Only advance on a close match in the reported layer. Travel moves
+    // still drive the marker independently of the estimated extrusion path.
+    matchNozzleToToolpath(px, py, pz, wsLayer, mvX, mvZ) {
+      if (!this.parsed || !this.parsed.segPos || !this.parsed.layerBounds) return false;
+      const { segPos, segLayers, segObjs, layerBounds, segCount, objects, meta } = this.parsed;
+      const maxL = Math.max(1, meta.totalLayers || 1);
+      const tz = -py; // Three.js Z = -printerY
+
+      // Resolve Klipper's active EXCLUDE_OBJECT id (prevents snapping to a sibling object on the bed!)
+      let targetObjId = 0;
+      if (this.currentObjectName && objects && objects.length) {
+        for (const ob of objects) {
+          if (ob.name === this.currentObjectName) { targetObjId = ob.id; break; }
+        }
+      }
+
+      if (wsLayer < 0 || wsLayer > maxL || !Number.isFinite(pz)) return false;
+      const candidates = [wsLayer || 1];
+      const zTolerance = Math.max(0.045, Math.min(0.15, (meta.layerHeight || 0.2) * 0.48));
+
+      const mvLen = Math.hypot(mvX, mvZ);
+      const hasDir = mvLen > 0.25;
+      const ux = hasDir ? mvX / mvLen : 0, uz = hasDir ? mvZ / mvLen : 0;
+
+      let bestI = -1, bestT = 0, bestScore = 12.25;
+      
+
+      for (const lyr of candidates) {
+        const bo = lyr * 2;
+        if (bo + 1 >= layerBounds.length) continue;
+        const s0 = layerBounds[bo], s1 = layerBounds[bo + 1];
+        if (s0 === 0xFFFFFFFF || s1 <= s0) continue;
+
+
+        for (let i = s0; i < s1; i++) {
+          // If Klipper reports current_object, strongly penalize segments from other objects
+          const objPenalty = (targetObjId > 0 && segObjs && segObjs[i] > 0 && segObjs[i] !== targetObjId) ? 25.0 : 0;
+          if (objPenalty > 10) continue;
+
+          if (segLayers[i] !== lyr) continue;
+          const o = i * 6;
+          const ax = segPos[o], az = segPos[o + 2], bx = segPos[o + 3], bz = segPos[o + 5];
+          const vx = bx - ax, vz = bz - az;
+          const lenSq = vx * vx + vz * vz;
+          let t = 0;
+          if (lenSq > 1e-6) t = Math.max(0, Math.min(1, ((px - ax) * vx + (tz - az) * vz) / lenSq));
+          const dx = px - (ax + vx * t), dz = tz - (az + vz * t);
+          const dSq = dx * dx + dz * dz;
+          if (dSq > 0.64) continue;
+          const pathZ = segPos[o + 1] + t * (segPos[o + 4] - segPos[o + 1]);
+          if (Math.abs(pathZ - pz) > zTolerance) continue;
+
+          // Motion-direction alignment bonus/penalty (disambiguates 0.4 mm zig-zag infill & parallel walls)
+          let dirPenalty = 0;
+          if (hasDir && lenSq > 0.04) {
+            const invL = 1 / Math.sqrt(lenSq);
+            const dot = (vx * invL) * ux + (vz * invL) * uz;
+            if (dot < -0.35) dirPenalty = 1.4; // moving opposite to this segment
+            else if (dot > 0.5) dirPenalty = -0.25;
+          }
+
+          // Gentle local-continuity preference along the G-code sequence
+          let seqPenalty = 0;
+          if (this.headSegIdx >= 0 && segLayers[this.headSegIdx] === lyr) {
+            const di = i - this.headSegIdx;
+            if (di >= -8 && di <= 450) seqPenalty = Math.abs(di) * 0.0012;
+            else seqPenalty = 0.85 + Math.min(1.5, Math.abs(di) * 0.0004);
+          }
+
+          const score = dSq + dirPenalty + seqPenalty;
+          if (score < bestScore) {
+            bestScore = score; bestI = i; bestT = t;
+          }
+        }
+        if (bestI >= 0 && bestScore <= 2.2) break;
+      }
+
+      if (bestI >= 0) {
+        if (bestI < this.headSegIdx || (bestI === this.headSegIdx && bestT < this.headSegT)) return false;
+        // A sparse telemetry sample can land on a future crossing during travel.
+        // Wait for a second nearby match before accepting large forward jumps.
+        if (this.headSegIdx >= 0 && segLayers[this.headSegIdx] === segLayers[bestI] &&
+            bestI - this.headSegIdx > 64) {
+          const last = this.pendingJump;
+          this.pendingJump = bestI;
+          if (last == null || bestI < last || bestI-last > 64) return false;
+        }
+        this.pendingJump = null;
+        this.headSegIdx = bestI;
+        this.headSegT = bestT;
+        this.activePrintLayer = segLayers[bestI] || 1;
+        return true;
+      }
+      return false;
+    }
+
+    syncLiveState({ stamp, paused, jobKey, isPrinting, layer, progress, curPosition, currentObject, excludedObjects }) {
+      const newJob = jobKey !== undefined && jobKey !== this.jobKey;
+      if (jobKey !== undefined) this.jobKey = jobKey;
+      if (newJob || (!isPrinting && this.isPrinting)) {
+        this.pendingJump = null; this.headSegIdx = -1; this.headSegT = 0; this.onExtrusionPath = false; this.lastWsPosKey = "";
+        this.prevWsPos = null; this.activePrintLayer = 0;
+      }
+      this.isPrinting = !!isPrinting;
+      this.liveLayer = layer || 0;
+      this.liveProgress = progress || 0;
+      this.currentObjectName = currentObject || "";
+      this.excludedSet = new Set(excludedObjects || []);
+
+      {
+        if (isPrinting && curPosition && curPosition.valid) {
+          if (stamp != null && stamp !== this.lastFrameStamp) {
+            this.pendingFrameStamp = stamp;
+            this.lastFrameStamp = stamp;
+          }
+          // Latest received coordinates, without extrapolation or easing.
+          this.nozzleTarget.set(curPosition.x, curPosition.z, -curPosition.y);
+
+          const posKey = `${curPosition.x.toFixed(2)},${curPosition.y.toFixed(2)},${curPosition.z.toFixed(2)},${this.liveLayer},${this.currentObjectName}`;
+          if (!paused && posKey !== this.lastWsPosKey) {
+            const nowMs = performance.now();
+            let mvX = 0, mvZ = 0;
+            if (this.prevWsPos && nowMs > this.prevWsTimeMs) {
+              mvX = curPosition.x - this.prevWsPos.x;
+              mvZ = (-curPosition.y) - (-this.prevWsPos.y);
+
+            }
+            this.prevWsPos = { x: curPosition.x, y: curPosition.y, z: curPosition.z };
+            this.prevWsTimeMs = nowMs;
+            this.lastWsPosKey = posKey;
+            this.lastWsMatchMs = nowMs;
+            this.onExtrusionPath = this.matchNozzleToToolpath(curPosition.x, curPosition.y, curPosition.z, this.liveLayer, mvX, mvZ);
+          }
+          this.nozzleCurrent?.copy(this.nozzleTarget);
+          this.nozzleGroup?.position?.copy(this.nozzleTarget);
+          this.nozzleHasPos = true;
+          if (this.nozzleGroup) this.nozzleGroup.visible = true;
+          this.dirty = true;
+        } else {
+          if (this.nozzleGroup) this.nozzleGroup.visible = false;
+          this.nozzleHasPos = false;
+        }
+      }
+      this.updateUniforms();
+    }
+
+    setLayerCutoff(layerNum) {
+      this.maxVisibleLayer = layerNum;
+      this.updateUniforms();
+    }
+
+    recolorGeometry() { this.updateUniforms(); }
+
+    updateUniforms() {
+      if (!this.parsed) return;
+      if (!this.webglOk) { this.render2D(); return; }
+      if (!this.solidMat || !this.ghostMat) return;
+
+      const modeInt = this.colorMode === "type" ? 1 : this.colorMode === "speed" ? 2 : this.colorMode === "layer" ? 3 : 0;
+      this.excludedBuf.fill(0);
+      let exCount = 0;
+      for (const ob of this.parsed.objects) {
+        if (this.excludedSet.has(ob.name) && exCount < MAX_EXCLUDED) this.excludedBuf[exCount++] = ob.id;
+      }
+
+      const maxL = this.parsed.meta.totalLayers || 1;
+      const visL = this.followLive ? maxL : this.maxVisibleLayer;
+      const hs = (this.isPrinting && this.headSegIdx >= 0)
+        ? Math.max(0, Math.min(1, (this.headSegIdx + this.headSegT) / Math.max(1, this.parsed.segCount)))
+        : -1.0;
+
+      for (const mat of [this.solidMat, this.ghostDepthMat, this.ghostMat]) {
+        if (!mat) continue;
+        const u = mat.uniforms;
+        u.uColorMode.value = modeInt;
+        u.uIsPrinting.value = this.isPrinting ? 1 : 0;
+        u.uDoneLayer.value = this.liveLayer;
+        u.uDoneSeq.value = Math.max(0, Math.min(1, this.liveProgress / 100));
+        u.uHeadSeq.value = hs;
+        u.uMaxVisLayer.value = visL;
+        u.uExcludedCount.value = exCount;
+      }
+      const showGhost = this.isPrinting && modeInt === 0;
+      if (this.ghostDepthMesh) this.ghostDepthMesh.visible = showGhost;
+      this.ghostMesh.visible = showGhost;
+      this.dirty = true;
+    }
+
+    pickObject(ev) {
+      if (!this.webglOk || !this.objBoxGroup.children.length) return;
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      const mouse = new THREE.Vector2(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(mouse, this.camera);
+      const hits = rc.intersectObjects(this.objBoxGroup.children);
+      for (const ch of this.objBoxGroup.children) ch.material.opacity = 0.0;
+      if (hits.length) {
+        hits[0].object.material.opacity = 0.24;
+        this.selectedObject = hits[0].object.userData.objName;
+      } else {
+        this.selectedObject = null;
+      }
+      this.dirty = true;
+      if (this.opts.onObjectSelect) this.opts.onObjectSelect(this.selectedObject);
+    }
+
+    /* 2D fallback: real top-down projection of the parsed toolpaths with layer/progress colouring */
+    render2D() {
+      if (!this.ctx2d || !this.canvas2d) return;
+      const ctx = this.ctx2d, w = this.canvas2d.width, h = this.canvas2d.height;
+      ctx.fillStyle = "#0B0F11"; ctx.fillRect(0, 0, w, h);
+      const pad = 20, s = Math.min((w - pad * 2) / BED_W, (h - pad * 2) / BED_D);
+      const ox = (w - BED_W * s) / 2, oy = (h - BED_D * s) / 2;
+      ctx.fillStyle = "#12171B"; ctx.fillRect(ox, oy, BED_W * s, BED_D * s);
+      ctx.strokeStyle = "rgba(57,255,20,0.5)"; ctx.lineWidth = 2;
+      ctx.strokeRect(ox, oy, BED_W * s, BED_D * s);
+      if (!this.parsed) return;
+
+      const { segCount, segPos: positions, segLayers, meta } = this.parsed;
+      const maxL = meta.totalLayers || 1;
+      const visL = this.followLive ? maxL : this.maxVisibleLayer;
+      const step = Math.max(1, Math.floor(segCount / 60000));
+      ctx.lineWidth = Math.max(1, s * 0.4);
+      const buckets = { done: [], curr: [], todo: [] };
+      for (let i = 0; i < segCount; i += step) {
+        const lyr = segLayers[i];
+        if (lyr > visL) continue;
+        let k = "done";
+        if (this.isPrinting && this.liveLayer > 0) {
+          if (lyr === this.liveLayer) k = "curr"; else if (lyr > this.liveLayer) k = "todo";
+        }
+        buckets[k].push(i);
+      }
+      const draw = (list, color) => {
+        ctx.strokeStyle = color; ctx.beginPath();
+        for (const i of list) {
+          const o = i * 6;
+          ctx.moveTo(ox + positions[o] * s, oy + (BED_D + positions[o + 2]) * s);
+          ctx.lineTo(ox + positions[o + 3] * s, oy + (BED_D + positions[o + 5]) * s);
+        }
+        ctx.stroke();
+      };
+      draw(buckets.done, "#2BE015");
+      draw(buckets.curr, "#A8FF60");
+      draw(buckets.todo, "rgba(120,135,150,0.35)");
+      if (this.isPrinting && this.nozzleHasPos) {
+        ctx.fillStyle = "#FFB020";
+        ctx.beginPath();
+        ctx.arc(ox + this.nozzleTarget.x * s, oy + (BED_D + this.nozzleTarget.z) * s, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    destroy() {
+      this.destroyed = true;
+      if (this.rafId) cancelAnimationFrame(this.rafId);
+      if (this.ro) { try { this.ro.disconnect(); } catch (_) {} }
+      if (this._winResize) window.removeEventListener("resize", this._winResize);
+      this.killWorker("Görüntüleyici kapatıldı");
+      if (this.webglOk) {
+        this.clearModel();
+        this.scene.traverse((o) => {
+          if (o.geometry) o.geometry.dispose();
+          if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+        });
+        if (this.bedTexture) this.bedTexture.dispose();
+        this.renderer.dispose();
+        if (this.renderer.domElement.parentNode) this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+      }
+    }
+  }
+
+  window.GcodeViewer3D = GcodeViewer3D;
+})();

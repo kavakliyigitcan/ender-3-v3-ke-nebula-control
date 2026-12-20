@@ -1,0 +1,16 @@
+.env*
+*.log
+*.gcode
+*.jsonl
+*.zip
+*.pem
+*.key
+*.ppk
+*.bak
+audit*/
+fix_checks/
+live_capture/
+node_modules/
+__pycache__/
+.DS_Store
+Thumbs.db
