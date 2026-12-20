@@ -1,6 +1,6 @@
 # Nebula Control · Ender-3 V3 KE
 
-[English](README.md) · **Türkçe**
+**Türkçe** · [English](README.md#english)
 
 Creality Ender-3 V3 KE (F005) için bağımsız, Türkçe ve İngilizce arayüzlü bir yerel ağ paneli. Baskıyı tarayıcıdan takip edebilir, G-code dosyalarını üç boyutlu inceleyebilir ve yazıcının dosyalarını yönetebilirsiniz.
 
