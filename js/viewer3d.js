@@ -114,7 +114,6 @@
       } else if (uColorMode == 0) {
         if (uIsPrinting == 1) {
           if (uBlueStartSeq >= 0.0 && seq >= uBlueStartSeq && seq <= uHeadSeq) { baseCol = vec3(0.18, 0.74, 1.0); spec *= 1.45; }
-          else if (abs(lyr - uActiveLayer) < 0.5 && tp > 1.5) { baseCol = vec3(0.22, 0.96, 0.20); spec *= 1.15; }
           else baseCol = vec3(0.16 + mod(lyr, 2.0) * 0.04, 0.91 - mod(lyr, 2.0) * 0.03, 0.14);
         } else {
           if (abs(lyr - uMaxVisLayer) < 0.5) baseCol = vec3(0.64, 1.0, 0.36);
@@ -254,6 +253,7 @@
       this.nozzleHasPos = false;
       this.pendingJump = null; this.headSegIdx = -1;
       this.headSegT = 0;
+      this.missedMatches = 0;
       this.visSeq = -1;
       this.onExtrusionPath = false;
       this.prevWsPos = null;
@@ -608,6 +608,7 @@
       this.userMoved = false;
       this.pendingJump = null; this.headSegIdx = -1;
       this.headSegT = 0;
+      this.missedMatches = 0;
       this.visSeq = -1;
       this.onExtrusionPath = false;
       this.lastWsPosKey = "";
@@ -638,7 +639,7 @@
     runWorker(payload, onProgress) {
       return new Promise((resolve, reject) => {
         this.killWorker("Yeni yükleme başlatıldı");
-        const worker = new Worker("workers/gcode-worker.js?v=20261220j");
+        const worker = new Worker("workers/gcode-worker.js?v=20261220k");
         this.worker = worker;
         this.pendingReject = reject;
         const id = ++this.reqId;
@@ -807,10 +808,15 @@
 
       let hit = null;
       if (this.headSegIdx >= 0) {
-        // 1) Tight forward window (+400 segments, strictly monotonic)
-        hit = searchRange(this.headSegIdx, Math.min(segCount, this.headSegIdx + 400));
-        // 2) Fallback: anywhere forward in current/next layer (e.g., after a long travel across the bed)
-        if (!hit) hit = searchRange(this.headSegIdx, segCount);
+        // 1) Tight sequential window (+160 segments) — crosses layer N end -> layer N+1 start (+1 seg) cleanly without mid-air G0 false hits!
+        hit = searchRange(this.headSegIdx, Math.min(segCount, this.headSegIdx + 160));
+        if (!hit) {
+          this.missedMatches = (this.missedMatches || 0) + 1;
+          // 2) Only widen after 18+ consecutive extruding misses (e.g. an entire EXCLUDE_OBJECT was skipped)
+          if (this.missedMatches >= 18) {
+            hit = searchRange(this.headSegIdx, segCount);
+          }
+        }
       } else {
         // Initial lock on page load / new print
         hit = searchRange(0, segCount);
@@ -820,6 +826,7 @@
         if (this.headSegIdx >= 0 && (hit.i < this.headSegIdx || (hit.i === this.headSegIdx && hit.t < this.headSegT))) {
           return false;
         }
+        this.missedMatches = 0;
         this.pendingJump = null;
         this.headSegIdx = hit.i;
         this.headSegT = hit.t;
@@ -833,7 +840,7 @@
       const newJob = jobKey !== undefined && jobKey !== this.jobKey;
       if (jobKey !== undefined) this.jobKey = jobKey;
       if (newJob || (!isPrinting && this.isPrinting)) {
-        this.pendingJump = null; this.headSegIdx = -1; this.headSegT = 0;
+        this.pendingJump = null; this.headSegIdx = -1; this.headSegT = 0; this.missedMatches = 0;
         this.visSeq = -1;
         this.onExtrusionPath = false; this.lastWsPosKey = "";
         this.prevWsPos = null; this.activePrintLayer = 0;
@@ -880,8 +887,12 @@
             this.nozzleTarget?.set(curPosition.x, curPosition.z, -curPosition.y);
             this.nozzleLerpElapsed = 0;
 
-            // Independently advance green extrusion fill strictly forward along the G-code toolpath
-            this.onExtrusionPath = this.matchNozzleToToolpath(curPosition.x, curPosition.y, curPosition.z, this.liveLayer, mvX, mvZ);
+            // Independently advance green extrusion fill ONLY when not in a non-extrusion travel move (e === 0)
+            if (curPosition.extruding === false && this.headSegIdx >= 0) {
+              this.onExtrusionPath = false;
+            } else {
+              this.onExtrusionPath = this.matchNozzleToToolpath(curPosition.x, curPosition.y, curPosition.z, this.liveLayer, mvX, mvZ);
+            }
           }
           if (!this.nozzleHasPos) {
             this.nozzleCurrent?.copy(this.nozzleTarget);

@@ -20,7 +20,7 @@ import time
 HOST = "0.0.0.0"
 PORT = 9998
 UDS_PATH = "/tmp/klippy_uds"
-TICK_INTERVAL = 0.02  # 50 Hz (20 ms) - exact corners & fast zig-zag endpoints
+TICK_INTERVAL = 0.012  # ~83 Hz (12 ms) + TCP_NODELAY
 TRAPQ_JITTER_DELAY = 0.26  # 260 ms matches Klipper's 250 ms dump_trapq batch flush -> zero stalls!
 MAX_CLIENTS = 6
 WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -50,11 +50,21 @@ TRAPQ_SUB = (
         },
     })
     + "\x03"
+    + json.dumps({
+        "id": 3,
+        "method": "motion_report/dump_trapq",
+        "params": {
+            "name": "extruder",
+            "response_template": {"method": "e"},
+        },
+    })
+    + "\x03"
 ).encode("ascii")
 
 clients = set()
 stop_flag = False
 trapq = collections.deque(maxlen=4000)
+ext_trapq = collections.deque(maxlen=4000)
 clock_offset = None  # estimated_print_time - time.monotonic()
 fallback_pos = None
 current_layer = 0
@@ -101,6 +111,21 @@ def eval_trapq(pt: float):
     return None
 
 
+def eval_extruding(pt: float) -> int:
+    """Return 1 iff extruder stepper is actively pushing filament forward at MCU print_time `pt`."""
+    while len(ext_trapq) > 2 and (ext_trapq[0][0] + ext_trapq[0][1]) < (pt - 0.4):
+        ext_trapq.popleft()
+    for mv in ext_trapq:
+        t0, dur, v0, acc, _pos, d = mv
+        if pt < t0:
+            break
+        if pt <= t0 + dur:
+            dt = pt - t0
+            vel = v0 + acc * dt
+            return 1 if (d[0] > 0.0 and vel > 0.005) else 0
+    return 0
+
+
 async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     if len(clients) >= MAX_CLIENTS:
         writer.close()
@@ -129,6 +154,12 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
         "Connection: Upgrade\r\n"
         f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
     ).encode("ascii")
+    sock_obj = writer.get_extra_info("socket")
+    if sock_obj is not None:
+        try:
+            sock_obj.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except Exception:
+            pass
     writer.write(resp)
     await writer.drain()
 
@@ -169,6 +200,7 @@ async def trapq_reader_loop():
     while not stop_flag:
         if not clients or not os.path.exists(UDS_PATH):
             trapq.clear()
+            ext_trapq.clear()
             await asyncio.sleep(0.25)
             continue
 
@@ -192,11 +224,13 @@ async def trapq_reader_loop():
                         msg = json.loads(raw.decode("utf-8", "replace"))
                     except Exception:
                         continue
+                    method = msg.get("method")
                     data = msg.get("params", {}).get("data")
                     if data:
+                        target_q = ext_trapq if method == "e" else trapq
                         for mv in data:
                             if len(mv) >= 6:
-                                trapq.append(mv)
+                                target_q.append(mv)
         except Exception:
             await asyncio.sleep(0.5)
         finally:
@@ -267,8 +301,12 @@ async def broadcast_loop():
             continue
 
         pos = None
+        ext = None
         if clock_offset is not None and trapq:
-            pos = eval_trapq(time.monotonic() + clock_offset - TRAPQ_JITTER_DELAY)
+            pt = time.monotonic() + clock_offset - TRAPQ_JITTER_DELAY
+            pos = eval_trapq(pt)
+            if ext_trapq:
+                ext = eval_extruding(pt)
         if pos is None:
             pos = fallback_pos
 
@@ -279,6 +317,8 @@ async def broadcast_loop():
                 "z": round(pos[2], 2),
                 "l": current_layer,
             }
+            if ext is not None:
+                out["e"] = ext
             payload = json.dumps(out, separators=(",", ":")).encode("ascii")
             now = time.monotonic()
             if payload != last_payload or (now - last_send_t) >= 1.0:

@@ -250,10 +250,16 @@
         const stamp = globalThis.performance?.now() ?? Date.now();
         s.positionInterval = s.positionStamp == null ? null : stamp - s.positionStamp;
         s.positionStamp = stamp;
-        s.curPosition = { x: p.x, y: p.y, z: p.z, valid: true };
+        s.curPosition = {
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          valid: true,
+          extruding: typeof p.e === "number" ? p.e === 1 : undefined
+        };
         if (typeof p.l === "number" && p.l >= 0) {
-          s.layer = p.l;
-          if (p.l > 0) s.lastValidLayer = p.l;
+          if (p.l >= (s.layer || 0) || s.state !== 1) s.layer = p.l;
+          if (p.l > 0) s.lastValidLayer = Math.max(s.lastValidLayer || 0, p.l);
         }
         this.lastFastPosMs = Date.now();
         this.emit();
@@ -337,7 +343,7 @@
       }
       if (d.layer !== undefined && d.layer !== null) {
         const lv = parseInt(d.layer, 10);
-        if (!Number.isNaN(lv)) {
+        if (!Number.isNaN(lv) && !(s.state === 1 && (Date.now() - this.lastFastPosMs <= 600) && lv < s.layer)) {
           s.layer = lv;
           if (lv > 0) s.lastValidLayer = lv;
         }
