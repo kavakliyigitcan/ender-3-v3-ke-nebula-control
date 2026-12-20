@@ -32,6 +32,7 @@
     uniform float uActiveLayer;
     uniform float uDoneSeq;
     uniform float uHeadSeq;
+    uniform float uBlueStartSeq;
     uniform float uTrailSpan;
     uniform float uMaxVisLayer;
     uniform float uTotalLayers;
@@ -112,7 +113,8 @@
         baseCol = vec3(0.94, 0.24, 0.24);
       } else if (uColorMode == 0) {
         if (uIsPrinting == 1) {
-          if (abs(lyr - uActiveLayer) < 0.5 && tp > 1.5) { baseCol = vec3(0.22, 0.96, 0.20); spec *= 1.15; }
+          if (uBlueStartSeq >= 0.0 && seq >= uBlueStartSeq && seq <= uHeadSeq) { baseCol = vec3(0.18, 0.74, 1.0); spec *= 1.45; }
+          else if (abs(lyr - uActiveLayer) < 0.5 && tp > 1.5) { baseCol = vec3(0.22, 0.96, 0.20); spec *= 1.15; }
           else baseCol = vec3(0.16 + mod(lyr, 2.0) * 0.04, 0.91 - mod(lyr, 2.0) * 0.03, 0.14);
         } else {
           if (abs(lyr - uMaxVisLayer) < 0.5) baseCol = vec3(0.64, 1.0, 0.36);
@@ -219,6 +221,7 @@
       this.colorMode = "progress";
       this.showTravel = false;
       this.showGhostShell = localStorage.getItem("nc_show_ghost") !== "0";
+      this.blueTrail = localStorage.getItem("nc_blue_trail") === "1";
       this.followLive = true;
       this.followNozzle = false;
       this.maxVisibleLayer = 99999;
@@ -530,6 +533,11 @@
       localStorage.setItem("nc_show_ghost", this.showGhostShell ? "1" : "0");
       this.updateUniforms();
     }
+    setBlueTrail(enabled) {
+      this.blueTrail = !!enabled;
+      localStorage.setItem("nc_blue_trail", this.blueTrail ? "1" : "0");
+      this.updateUniforms();
+    }
     setPerfMode(enabled) {
       this.perfMode = !!enabled;
       localStorage.setItem("nc_perf_mode", this.perfMode ? "1" : "0");
@@ -630,7 +638,7 @@
     runWorker(payload, onProgress) {
       return new Promise((resolve, reject) => {
         this.killWorker("Yeni yükleme başlatıldı");
-        const worker = new Worker("workers/gcode-worker.js?v=20261220i");
+        const worker = new Worker("workers/gcode-worker.js?v=20261220j");
         this.worker = worker;
         this.pendingReject = reject;
         const id = ++this.reqId;
@@ -670,6 +678,7 @@
         uActiveLayer: { value: 1 },
         uDoneSeq: { value: 0 },
         uHeadSeq: { value: -1.0 },
+        uBlueStartSeq: { value: -1.0 },
         uTrailSpan: { value: trailSpan },
         uMaxVisLayer: { value: this.maxVisibleLayer },
         uTotalLayers: { value: Math.max(1, data.meta.totalLayers || 1) },
@@ -914,6 +923,31 @@
         ? (this.visSeq >= 0 ? this.visSeq : Math.max(0, Math.min(1, (this.headSegIdx + this.headSegT) / Math.max(1, this.parsed.segCount))))
         : -1.0;
 
+      // Exact 20.0 mm (2 cm) arc-length walkback behind the active nozzle tip when Blue Trail is enabled
+      let blueStartSeq = -1.0;
+      if (this.blueTrail && this.isPrinting && hs >= 0 && this.parsed.segPos && this.parsed.segCount > 0) {
+        const sp = this.parsed.segPos;
+        const total = this.parsed.segCount;
+        const curF = hs * total;
+        let idx = Math.min(total - 1, Math.max(0, Math.floor(curF)));
+        let t = Math.max(0, Math.min(1, curF - idx));
+        let remMm = 20.0;
+        while (remMm > 0 && idx >= 0) {
+          const o = idx * 6;
+          const len = Math.hypot(sp[o + 3] - sp[o], sp[o + 4] - sp[o + 1], sp[o + 5] - sp[o + 2]);
+          const cov = len * t;
+          if (cov >= remMm && len > 1e-4) {
+            t -= remMm / len;
+            remMm = 0;
+            break;
+          }
+          remMm -= cov;
+          idx--;
+          t = 1.0;
+        }
+        blueStartSeq = Math.max(0, (idx < 0 ? 0 : (idx + t)) / total);
+      }
+
       for (const mat of [this.solidMat, this.ghostDepthMat, this.ghostMat]) {
         if (!mat) continue;
         const u = mat.uniforms;
@@ -923,6 +957,7 @@
         if (u.uActiveLayer) u.uActiveLayer.value = this.activePrintLayer || this.liveLayer || 1;
         u.uDoneSeq.value = Math.max(0, Math.min(1, this.liveProgress / 100));
         u.uHeadSeq.value = hs;
+        if (u.uBlueStartSeq) u.uBlueStartSeq.value = blueStartSeq;
         u.uMaxVisLayer.value = visL;
         u.uExcludedCount.value = exCount;
       }

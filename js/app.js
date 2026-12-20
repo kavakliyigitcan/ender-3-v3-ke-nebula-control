@@ -1032,6 +1032,8 @@
     $("set-printer-ip").value = api.host;
     $("set-cam-url").value = getCamUrl();
     $("set-perf-mode").checked = localStorage.getItem("nc_perf_mode") === "1";
+    $("set-blue-trail").checked = localStorage.getItem("nc_blue_trail") === "1";
+    $("set-blue-trail").onchange = (e) => { if (viewer && viewer.setBlueTrail) viewer.setBlueTrail(e.target.checked); };
     $("set-alerts").checked = localStorage.getItem("nc_alerts") === "1";
     $("sidebar-printer-card").onclick = () => switchView("system");
 
@@ -1473,6 +1475,7 @@
         Notification.requestPermission().catch(() => {});
       }
       viewer.setPerfMode(perf);
+      if (viewer.setBlueTrail) viewer.setBlueTrail($("set-blue-trail").checked);
       api.setHost(ip);
       connectCamera();
       toast("Ayarlar kaydedildi");
