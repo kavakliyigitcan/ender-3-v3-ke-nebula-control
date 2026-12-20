@@ -469,16 +469,18 @@
   }
 
   function getKnownObjects() {
-    const names = new Set();
+    const byLow = new Map();
     for (const o of (api.state.objects || [])) {
-      if (typeof o === "string" && o) names.add(o);
-      else if (o && o.name) names.add(o.name);
+      const name = typeof o === "string" ? o : (o && o.name ? o.name : "");
+      if (name && !byLow.has(name.toLowerCase())) byLow.set(name.toLowerCase(), name);
     }
     // Never mix a previewed (non-active) file's objects into the live print's object list
     if (!previewingOtherFile && viewer && viewer.parsed && viewer.parsed.objects) {
-      for (const o of viewer.parsed.objects) if (o.name) names.add(o.name);
+      for (const o of viewer.parsed.objects) {
+        if (o.name && !byLow.has(o.name.toLowerCase())) byLow.set(o.name.toLowerCase(), o.name);
+      }
     }
-    return [...names];
+    return [...byLow.values()];
   }
 
   function updateExcludeBadge() {
@@ -489,7 +491,7 @@
 
   function openExcludeModal() {
     const objs = getKnownObjects();
-    const excluded = new Set(api.state.excluded_objects || []);
+    const excluded = new Set((api.state.excluded_objects || []).map(x => String(x).toLowerCase()));
     const isActive = (api.state.state === 1 || api.state.state === 5) && !previewingOtherFile;
 
     if (!objs.length) {
@@ -501,7 +503,7 @@
     }
 
     const rows = objs.map((name) => {
-      const isEx = excluded.has(name);
+      const isEx = excluded.has(name.toLowerCase());
       const safe = esc(name);
       return `
         <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:8px;background:var(--bg-surface);border:1px solid ${isEx ? 'var(--danger)' : 'var(--border)'};cursor:pointer">
@@ -1137,6 +1139,11 @@
       viewer.showTravel = !viewer.showTravel;
       e.currentTarget.classList.toggle("active", viewer.showTravel);
       if (viewer.travelLines) { viewer.travelLines.visible = viewer.showTravel; viewer.dirty = true; }
+    };
+    $("v3d-ghost").classList.toggle("active", viewer.showGhostShell);
+    $("v3d-ghost").onclick = (e) => {
+      viewer.setShowGhost(!viewer.showGhostShell);
+      e.currentTarget.classList.toggle("active", viewer.showGhostShell);
     };
     $("v3d-fs").onclick = () => { $("v3d-wrap").classList.toggle("fullscreen"); setTimeout(() => viewer.resize(), 40); };
     $("v3d-colormode").onchange = (e) => viewer.setColorMode(e.target.value);

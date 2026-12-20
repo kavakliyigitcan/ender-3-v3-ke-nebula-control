@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; connect-src 'self' ws: wss: http: https:;">
   <meta name="referrer" content="no-referrer">
   <title>NEBULA CONTROL — Ender-3 V3 KE</title>
-  <link rel="stylesheet" href="css/style.css?v=20261220b">
+  <link rel="stylesheet" href="css/style.css?v=20261220i">
 </head>
 <body>
   <!-- TOPBAR -->
@@ -148,6 +148,9 @@
                 <button class="v3d-btn" id="v3d-zoom-out" title="Uzaklaştır">−</button>
                 <button class="v3d-btn" id="v3d-reset" title="Görünümü Sıfırla">↺</button>
                 <button class="v3d-btn" id="v3d-travel" title="Boşta Hareket Yolları (Travel)">⋯</button>
+                <button class="v3d-btn active" id="v3d-ghost" title="Basılmamış Üst Gövdeyi (Hayalet) Göster/Gizle">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5" opacity="0.5"/><path d="M2 12l10 5 10-5" opacity="0.75"/></svg>
+                </button>
                 <button class="v3d-btn" id="v3d-fs" title="Tam Ekran">⛶</button>
               </div>
 
@@ -858,11 +861,11 @@
   <div class="toast-stack" id="toast-stack" role="status" aria-live="polite"></div>
 
   <!-- Local vendor & modules (ZERO CDN) -->
-  <script src="vendor/three.min.js?v=20261220b"></script>
-  <script src="js/i18n.js?v=20261220b"></script>
-  <script src="js/api.js?v=20261220b"></script>
-  <script src="js/viewer3d.js?v=20261220b"></script>
-  <script src="js/charts.js?v=20261220b"></script>
-  <script src="js/app.js?v=20261220b"></script>
+  <script src="vendor/three.min.js?v=20261220i"></script>
+  <script src="js/i18n.js?v=20261220i"></script>
+  <script src="js/api.js?v=20261220i"></script>
+  <script src="js/viewer3d.js?v=20261220i"></script>
+  <script src="js/charts.js?v=20261220i"></script>
+  <script src="js/app.js?v=20261220i"></script>
 </body>
 </html>

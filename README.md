@@ -181,8 +181,10 @@ Yedek doğrulaması başarısız olursa veya `.nebula-switch` dizini bulunursa k
 
 ## Baskı takibi
 
-- Nozzle simgesi son alınan XYZ konumunu gösterir. Katman, Z yüksekliği ve aktif nesne G-code üzerindeki yol eşleştirmesini sınırlar.
-- **Paket** ardışık konum mesajları arasındaki süreyi, **Çizim** ise mesajın işlenmesinden WebGL çizim çağrısının dönüşüne kadar geçen süreyi gösterir. Fiziksel nozzle ile ekran arasındaki toplam gecikme ayrıca ölçülmelidir.
+- Nozzle simgesi son alınan XYZ konumunu gösterir. Katman, Z yüksekliği (Bed Mesh telafisi dahil) ve aktif nesne (büyük/küçük harf duyarsız) G-code üzerindeki ileri yönlü yol eşleştirmesini yönetir.
+- Sol 3D araç çubuğundaki **Hayalet** düğmesiyle basılmamış üst gövdeyi tek tıkla gizleyip aktif katmandaki iç dolgu ve duvarları engelsiz inceleyebilirsiniz.
+- İsteğe bağlı yüksek hızlı takip: [deploy/nebula_live_pos.py](deploy/nebula_live_pos.py) ve [deploy/S99nebula_live_pos](deploy/S99nebula_live_pos) kurulduğunda Klipper `motion_report/dump_trapq` üzerinden salt-okunur **50 Hz (~20 ms)** konum akışı (`:9998`) etkinleşir (tarayıcı kapalıyken %0 CPU; kurulu değilse panel sessizce stok `:9999` akışını kullanır).
+- **Paket** ardışık konum mesajları arasındaki süreyi, **Çizim** ise mesajın işlenmesinden WebGL çizim çağrısının dönüşüne kadar geçen süreyi gösterir.
 - G-code ayrıştırma bir Web Worker içinde yapılır. Büyük modellerde bellek bütçesini korumak için bazı çizgiler atlanabilir. Önizleme, basılan plastiğin tahmini bir gösterimidir.
 - Sıcaklık grafikleri, tabla ölçümleri, dosya yönetimi ve isteğe bağlı kamera görünümü aynı paneldedir.
 
@@ -392,8 +394,10 @@ If backup verification fails or a `.nebula-switch` directory exists, do not bypa
 
 ## Print tracking
 
-- The nozzle marker shows the last received XYZ position. Layer number, Z height and the active object constrain matching against the G-code toolpath.
-- **Packet** shows the interval between successive position messages. **Render** shows the time from processing a message to the return of the WebGL render call. Total delay between the physical nozzle and the display requires a separate measurement.
+- The nozzle marker shows the last received XYZ position. Layer number, Z height (with Bed Mesh Z-compensation tolerance) and active object (case-insensitive) constrain strictly forward toolpath matching.
+- Use the **Ghost Shell** toggle in the left 3D toolbar to hide the translucent unprinted upper shell and inspect active-layer infill and inner walls unobstructed.
+- Optional high-rate sync: deploying [deploy/nebula_live_pos.py](deploy/nebula_live_pos.py) and [deploy/S99nebula_live_pos](deploy/S99nebula_live_pos) streams read-only **50 Hz (~20 ms)** kinematic positions on port `:9998` from Klipper's `motion_report/dump_trapq` (0% CPU when idle; falls back silently to stock `:9999` if absent).
+- **Packet** shows the interval between successive position messages. **Render** shows the time from processing a message to the return of the WebGL render call.
 - A Web Worker parses G-code. The viewer may omit some lines in large models to stay within its memory budget. The preview estimates the deposited material.
 - The same panel provides temperature graphs, bed measurements, file management and an optional camera view.
 

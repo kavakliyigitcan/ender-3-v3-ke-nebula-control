@@ -82,6 +82,9 @@
     constructor() {
       this.host = defaultHost();
       this.ws = null;
+      this.fastWs = null;
+      this.fastReconnectTimer = null;
+      this.lastFastPosMs = 0;
       this.connected = false;
       this.reconnectTimer = null;
       this.listeners = new Set();
@@ -190,6 +193,7 @@
         this.state.connected = true;
         this.logConsole("sys", "WS connected");
         this.requestAll();
+        this.connectFastPos();
         this.emit();
       };
 
@@ -219,6 +223,7 @@
 
     disconnect() {
       if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+      this.disconnectFastPos();
       if (this.ws) {
         const old = this.ws;
         this.ws = null; // handlers above ignore any event from `old` from now on
@@ -228,6 +233,53 @@
       this.connected = false;
       this.state.connected = false;
       this.emit();
+    }
+
+    connectFastPos() {
+      if (this.fastReconnectTimer) { clearTimeout(this.fastReconnectTimer); this.fastReconnectTimer = null; }
+      if (!this.host || (this.fastWs && (this.fastWs.readyState === 0 || this.fastWs.readyState === 1))) return;
+      let fws;
+      try { fws = new WebSocket(`ws://${this.host}:9998`); } catch (_) { return; }
+      this.fastWs = fws;
+      fws.onmessage = (ev) => {
+        if (this.fastWs !== fws) return;
+        let p;
+        try { p = JSON.parse(ev.data); } catch (_) { return; }
+        if (typeof p.x !== "number" || typeof p.y !== "number" || typeof p.z !== "number") return;
+        const s = this.state;
+        const stamp = globalThis.performance?.now() ?? Date.now();
+        s.positionInterval = s.positionStamp == null ? null : stamp - s.positionStamp;
+        s.positionStamp = stamp;
+        s.curPosition = { x: p.x, y: p.y, z: p.z, valid: true };
+        if (typeof p.l === "number" && p.l >= 0) {
+          s.layer = p.l;
+          if (p.l > 0) s.lastValidLayer = p.l;
+        }
+        this.lastFastPosMs = Date.now();
+        this.emit();
+      };
+      fws.onclose = () => {
+        if (this.fastWs !== fws) return;
+        this.fastWs = null;
+        if (this.connected && !this.fastReconnectTimer) {
+          this.fastReconnectTimer = setTimeout(() => {
+            this.fastReconnectTimer = null;
+            if (this.connected) this.connectFastPos();
+          }, 8000);
+        }
+      };
+      fws.onerror = () => { try { fws.close(); } catch (_) {} };
+    }
+
+    disconnectFastPos() {
+      if (this.fastReconnectTimer) { clearTimeout(this.fastReconnectTimer); this.fastReconnectTimer = null; }
+      this.lastFastPosMs = 0;
+      if (this.fastWs) {
+        const old = this.fastWs;
+        this.fastWs = null;
+        old.onopen = old.onclose = old.onerror = old.onmessage = null;
+        try { old.close(); } catch (_) {}
+      }
     }
 
     scheduleReconnect() {
@@ -294,7 +346,7 @@
       for (const k of strFields) {
         if (typeof d[k] === "string") s[k] = d[k];
       }
-      if (typeof d.curPosition === "string") {
+      if (typeof d.curPosition === "string" && (Date.now() - this.lastFastPosMs > 600)) {
         const stamp = globalThis.performance?.now() ?? Date.now();
         s.positionInterval = s.positionStamp == null ? null : stamp - s.positionStamp;
         s.positionStamp = stamp;

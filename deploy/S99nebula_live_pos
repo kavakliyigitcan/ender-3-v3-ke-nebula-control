@@ -1,0 +1,45 @@
+#!/bin/sh
+# NEBULA CONTROL - Read-only 20 Hz Klipper live_position WebSocket bridge (BusyBox-safe)
+DAEMON=/usr/data/nebula_live_pos.py
+PIDFILE=/var/run/nebula_live_pos.pid
+
+stop_all() {
+  if [ -f "$PIDFILE" ]; then
+    kill "$(cat "$PIDFILE")" 2>/dev/null || true
+    rm -f "$PIDFILE"
+  fi
+  for p in $(ps w | awk '/nebula_live_pos\.py/ && !/awk/ {print $1}'); do
+    kill "$p" 2>/dev/null || true
+  done
+}
+
+case "$1" in
+  start)
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+      exit 0
+    fi
+    stop_all
+    nohup python3 "$DAEMON" >/dev/null 2>&1 &
+    echo $! > "$PIDFILE"
+    ;;
+  stop)
+    stop_all
+    ;;
+  restart)
+    "$0" stop
+    sleep 1
+    "$0" start
+    ;;
+  status)
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+      echo "running ($(cat "$PIDFILE"))"
+    else
+      echo "stopped"
+      exit 1
+    fi
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|restart|status}"
+    exit 1
+    ;;
+esac

@@ -29,6 +29,7 @@
     uniform int uColorMode;      // 0=progress, 1=type, 2=speed, 3=layer
     uniform int uIsPrinting;
     uniform float uDoneLayer;
+    uniform float uActiveLayer;
     uniform float uDoneSeq;
     uniform float uHeadSeq;
     uniform float uTrailSpan;
@@ -102,7 +103,7 @@
         vec3 ghostBase = vec3(0.30, 0.36, 0.42) * (0.92 + 0.08 * mod(lyr, 2.0));
         if (isExcluded(vObjId)) ghostBase = vec3(0.62, 0.20, 0.20);
         vec3 gl = ghostBase * (0.45 + d1 * 0.65 + d2 * 0.25) * ridge + vec3(spec * 0.85) + vec3(0.18, 0.24, 0.28) * fres;
-        gl_FragColor = vec4(gl, 0.34 + fres * 0.26);
+        gl_FragColor = vec4(gl, 0.20 + fres * 0.22);
         return;
       }
 
@@ -111,8 +112,8 @@
         baseCol = vec3(0.94, 0.24, 0.24);
       } else if (uColorMode == 0) {
         if (uIsPrinting == 1) {
-          if (isCurr) { baseCol = vec3(0.68, 1.0, 0.40); spec *= 1.5; }
-          else baseCol = vec3(0.16 + mod(lyr, 2.0) * 0.04, 0.92 - mod(lyr, 2.0) * 0.03, 0.14);
+          if (abs(lyr - uActiveLayer) < 0.5 && tp > 1.5) { baseCol = vec3(0.22, 0.96, 0.20); spec *= 1.15; }
+          else baseCol = vec3(0.16 + mod(lyr, 2.0) * 0.04, 0.91 - mod(lyr, 2.0) * 0.03, 0.14);
         } else {
           if (abs(lyr - uMaxVisLayer) < 0.5) baseCol = vec3(0.64, 1.0, 0.36);
           else baseCol = vec3(0.17 + mod(lyr, 2.0) * 0.04, 0.90 - mod(lyr, 2.0) * 0.03, 0.12);
@@ -217,6 +218,7 @@
       this.toolMode = "orbit";
       this.colorMode = "progress";
       this.showTravel = false;
+      this.showGhostShell = localStorage.getItem("nc_show_ghost") !== "0";
       this.followLive = true;
       this.followNozzle = false;
       this.maxVisibleLayer = 99999;
@@ -239,12 +241,17 @@
         constructor(x=0,y=0,z=0){ this.set(x,y,z); }
         set(x,y,z){ Object.assign(this,{x,y,z}); return this; }
         copy(v){ return this.set(v.x,v.y,v.z); }
+        lerpVectors(a,b,t){ return this.set(a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t, a.z+(b.z-a.z)*t); }
       };
       this.nozzleTarget = new Vector();
+      this.nozzleStart = new Vector();
       this.nozzleCurrent = new Vector();
+      this.nozzleLerpElapsed = 0;
+      this.nozzleLerpDur = 0.022;
       this.nozzleHasPos = false;
       this.pendingJump = null; this.headSegIdx = -1;
       this.headSegT = 0;
+      this.visSeq = -1;
       this.onExtrusionPath = false;
       this.prevWsPos = null;
       this.prevWsTimeMs = 0;
@@ -518,6 +525,11 @@
       if (this.webglOk) this.renderer.domElement.style.cursor = mode === "select" ? "pointer" : (mode === "pan" ? "move" : "grab");
     }
     setColorMode(mode) { this.colorMode = mode; this.updateUniforms(); }
+    setShowGhost(enabled) {
+      this.showGhostShell = !!enabled;
+      localStorage.setItem("nc_show_ghost", this.showGhostShell ? "1" : "0");
+      this.updateUniforms();
+    }
     setPerfMode(enabled) {
       this.perfMode = !!enabled;
       localStorage.setItem("nc_perf_mode", this.perfMode ? "1" : "0");
@@ -536,6 +548,31 @@
         this.lastTick = now;
 
         if (this.nozzleGroup && this.nozzleGroup.visible && this.nozzleHasPos) {
+          // 1. Pure ground-truth 60 FPS tracking (direct lock at 50Hz to preserve sharp 90-deg corners; linear glide on 4Hz fallback)
+          if (this.nozzleCurrent.distanceToSquared(this.nozzleTarget) > 0.0001) {
+            if (!this.nozzleStart || (this.nozzleLerpDur || 0.022) <= 0.045) {
+              this.nozzleCurrent.copy(this.nozzleTarget);
+            } else {
+              this.nozzleLerpElapsed += dt;
+              const dur = Math.max(0.045, Math.min(0.30, this.nozzleLerpDur || 0.23));
+              const u = Math.min(1, this.nozzleLerpElapsed / dur);
+              this.nozzleCurrent.lerpVectors(this.nozzleStart, this.nozzleTarget, u);
+            }
+            this.nozzleGroup.position.copy(this.nozzleCurrent);
+            this.dirty = true;
+          }
+          // 2. Monotonic forward easing for green extrusion fill (plastic never un-prints!)
+          if (this.isPrinting && !this.isPaused && this.parsed && this.headSegIdx >= 0) {
+            const tgtSeq = Math.max(0, Math.min(1, (this.headSegIdx + this.headSegT) / Math.max(1, this.parsed.segCount)));
+            if (this.visSeq < 0 || tgtSeq < this.visSeq) {
+              this.visSeq = tgtSeq;
+              this.updateUniforms();
+            } else if (tgtSeq - this.visSeq > 1e-6) {
+              this.visSeq += (tgtSeq - this.visSeq) * Math.min(1, dt * 28);
+              if (tgtSeq - this.visSeq < 1e-5) this.visSeq = tgtSeq;
+              this.updateUniforms();
+            }
+          }
           if (this.followNozzle && this.target.distanceToSquared(this.nozzleCurrent) > 0.0004) {
             this.target.lerp(this.nozzleCurrent, 1 - Math.exp(-14 * dt));
             this.updateCamera();
@@ -563,6 +600,7 @@
       this.userMoved = false;
       this.pendingJump = null; this.headSegIdx = -1;
       this.headSegT = 0;
+      this.visSeq = -1;
       this.onExtrusionPath = false;
       this.lastWsPosKey = "";
       this.activePrintLayer = 0;
@@ -592,7 +630,7 @@
     runWorker(payload, onProgress) {
       return new Promise((resolve, reject) => {
         this.killWorker("Yeni yükleme başlatıldı");
-        const worker = new Worker("workers/gcode-worker.js?v=20261220b");
+        const worker = new Worker("workers/gcode-worker.js?v=20261220i");
         this.worker = worker;
         this.pendingReject = reject;
         const id = ++this.reqId;
@@ -623,12 +661,13 @@
       geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
 
       const lh = Math.max(0.08, data.meta.layerHeight || 0.2);
-      const trailSpan = Math.min(0.018, Math.max(0.0015, 48 / Math.max(1, data.segCount)));
+      const trailSpan = Math.min(0.004, Math.max(0.00035, 18 / Math.max(1, data.segCount)));
       const makeUniforms = (pass) => ({
         uPass: { value: pass },
         uColorMode: { value: 0 },
         uIsPrinting: { value: 0 },
         uDoneLayer: { value: 0 },
+        uActiveLayer: { value: 1 },
         uDoneSeq: { value: 0 },
         uHeadSeq: { value: -1.0 },
         uTrailSpan: { value: trailSpan },
@@ -692,89 +731,90 @@
       const maxL = Math.max(1, meta.totalLayers || 1);
       const tz = -py; // Three.js Z = -printerY
 
-      // Resolve Klipper's active EXCLUDE_OBJECT id (prevents snapping to a sibling object on the bed!)
+      // Resolve Klipper's active EXCLUDE_OBJECT id case-insensitively
       let targetObjId = 0;
       if (this.currentObjectName && objects && objects.length) {
+        const curLow = this.currentObjectName.toLowerCase();
         for (const ob of objects) {
-          if (ob.name === this.currentObjectName) { targetObjId = ob.id; break; }
+          if (ob.name && ob.name.toLowerCase() === curLow) { targetObjId = ob.id; break; }
         }
       }
 
       if (wsLayer < 0 || wsLayer > maxL || !Number.isFinite(pz)) return false;
-      const candidates = [wsLayer || 1];
-      const zTolerance = Math.max(0.045, Math.min(0.15, (meta.layerHeight || 0.2) * 0.48));
+      const candidates = wsLayer === 0
+        ? [1, 0]
+        : [wsLayer, ...(wsLayer < maxL ? [wsLayer + 1] : []), ...(wsLayer > 1 ? [wsLayer - 1] : [])];
+      // Bed Mesh Z compensation on live_position can shift Z by +-1.0 mm relative to G-code Z
+      const zTolerance = Math.max(1.25, (meta.layerHeight || 0.2) * 4.0);
 
       const mvLen = Math.hypot(mvX, mvZ);
       const hasDir = mvLen > 0.25;
       const ux = hasDir ? mvX / mvLen : 0, uz = hasDir ? mvZ / mvLen : 0;
 
-      let bestI = -1, bestT = 0, bestScore = 12.25;
-      
+      // Monotonic forward search: first try a tight forward window from headSegIdx so we never jump back or skip ahead
+      const searchRange = (minI, maxI) => {
+        let bI = -1, bT = 0, bScore = 12.25;
+        for (const lyr of candidates) {
+          const bo = lyr * 2;
+          if (bo + 1 >= layerBounds.length) continue;
+          let s0 = layerBounds[bo], s1 = layerBounds[bo + 1];
+          if (s0 === 0xFFFFFFFF || s1 <= s0) continue;
+          if (minI > s0) s0 = minI;
+          if (maxI < s1) s1 = maxI;
+          if (s1 <= s0) continue;
 
-      for (const lyr of candidates) {
-        const bo = lyr * 2;
-        if (bo + 1 >= layerBounds.length) continue;
-        const s0 = layerBounds[bo], s1 = layerBounds[bo + 1];
-        if (s0 === 0xFFFFFFFF || s1 <= s0) continue;
+          for (let i = s0; i < s1; i++) {
+            if (targetObjId > 0 && segObjs && segObjs[i] > 0 && segObjs[i] !== targetObjId) continue;
+            if (segLayers[i] !== lyr) continue;
+            const o = i * 6;
+            const ax = segPos[o], az = segPos[o + 2], bx = segPos[o + 3], bz = segPos[o + 5];
+            const vx = bx - ax, vz = bz - az;
+            const lenSq = vx * vx + vz * vz;
+            let t = 0;
+            if (lenSq > 1e-6) t = Math.max(0, Math.min(1, ((px - ax) * vx + (tz - az) * vz) / lenSq));
+            const dx = px - (ax + vx * t), dz = tz - (az + vz * t);
+            const dSq = dx * dx + dz * dz;
+            if (dSq > 1.44) continue;
+            const pathZ = segPos[o + 1] + t * (segPos[o + 4] - segPos[o + 1]);
+            const dzErr = Math.abs(pathZ - pz);
+            if (dzErr > zTolerance) continue;
 
-
-        for (let i = s0; i < s1; i++) {
-          // If Klipper reports current_object, strongly penalize segments from other objects
-          const objPenalty = (targetObjId > 0 && segObjs && segObjs[i] > 0 && segObjs[i] !== targetObjId) ? 25.0 : 0;
-          if (objPenalty > 10) continue;
-
-          if (segLayers[i] !== lyr) continue;
-          const o = i * 6;
-          const ax = segPos[o], az = segPos[o + 2], bx = segPos[o + 3], bz = segPos[o + 5];
-          const vx = bx - ax, vz = bz - az;
-          const lenSq = vx * vx + vz * vz;
-          let t = 0;
-          if (lenSq > 1e-6) t = Math.max(0, Math.min(1, ((px - ax) * vx + (tz - az) * vz) / lenSq));
-          const dx = px - (ax + vx * t), dz = tz - (az + vz * t);
-          const dSq = dx * dx + dz * dz;
-          if (dSq > 0.64) continue;
-          const pathZ = segPos[o + 1] + t * (segPos[o + 4] - segPos[o + 1]);
-          if (Math.abs(pathZ - pz) > zTolerance) continue;
-
-          // Motion-direction alignment bonus/penalty (disambiguates 0.4 mm zig-zag infill & parallel walls)
-          let dirPenalty = 0;
-          if (hasDir && lenSq > 0.04) {
-            const invL = 1 / Math.sqrt(lenSq);
-            const dot = (vx * invL) * ux + (vz * invL) * uz;
-            if (dot < -0.35) dirPenalty = 1.4; // moving opposite to this segment
-            else if (dot > 0.5) dirPenalty = -0.25;
+            const lyrPen = (lyr === (wsLayer || 1)) ? 0 : 0.45;
+            let dirPenalty = 0;
+            if (hasDir && lenSq > 0.04) {
+              const invL = 1 / Math.sqrt(lenSq);
+              const dot = (vx * invL) * ux + (vz * invL) * uz;
+              if (dot < -0.35) dirPenalty = 1.4;
+              else if (dot > 0.5) dirPenalty = -0.25;
+            }
+            const seqPenalty = (this.headSegIdx >= 0) ? Math.min(1.5, Math.max(0, i - this.headSegIdx) * 0.001) : 0;
+            const score = dSq + dzErr * 0.15 + lyrPen + dirPenalty + seqPenalty;
+            if (score < bScore) { bScore = score; bI = i; bT = t; }
           }
-
-          // Gentle local-continuity preference along the G-code sequence
-          let seqPenalty = 0;
-          if (this.headSegIdx >= 0 && segLayers[this.headSegIdx] === lyr) {
-            const di = i - this.headSegIdx;
-            if (di >= -8 && di <= 450) seqPenalty = Math.abs(di) * 0.0012;
-            else seqPenalty = 0.85 + Math.min(1.5, Math.abs(di) * 0.0004);
-          }
-
-          const score = dSq + dirPenalty + seqPenalty;
-          if (score < bestScore) {
-            bestScore = score; bestI = i; bestT = t;
-          }
+          if (bI >= 0 && bScore <= 1.0 && lyr === (wsLayer || 1)) break;
         }
-        if (bestI >= 0 && bestScore <= 2.2) break;
+        return bI >= 0 ? { i: bI, t: bT } : null;
+      };
+
+      let hit = null;
+      if (this.headSegIdx >= 0) {
+        // 1) Tight forward window (+400 segments, strictly monotonic)
+        hit = searchRange(this.headSegIdx, Math.min(segCount, this.headSegIdx + 400));
+        // 2) Fallback: anywhere forward in current/next layer (e.g., after a long travel across the bed)
+        if (!hit) hit = searchRange(this.headSegIdx, segCount);
+      } else {
+        // Initial lock on page load / new print
+        hit = searchRange(0, segCount);
       }
 
-      if (bestI >= 0) {
-        if (bestI < this.headSegIdx || (bestI === this.headSegIdx && bestT < this.headSegT)) return false;
-        // A sparse telemetry sample can land on a future crossing during travel.
-        // Wait for a second nearby match before accepting large forward jumps.
-        if (this.headSegIdx >= 0 && segLayers[this.headSegIdx] === segLayers[bestI] &&
-            bestI - this.headSegIdx > 64) {
-          const last = this.pendingJump;
-          this.pendingJump = bestI;
-          if (last == null || bestI < last || bestI-last > 64) return false;
+      if (hit) {
+        if (this.headSegIdx >= 0 && (hit.i < this.headSegIdx || (hit.i === this.headSegIdx && hit.t < this.headSegT))) {
+          return false;
         }
         this.pendingJump = null;
-        this.headSegIdx = bestI;
-        this.headSegT = bestT;
-        this.activePrintLayer = segLayers[bestI] || 1;
+        this.headSegIdx = hit.i;
+        this.headSegT = hit.t;
+        this.activePrintLayer = segLayers[hit.i] || 1;
         return true;
       }
       return false;
@@ -784,14 +824,17 @@
       const newJob = jobKey !== undefined && jobKey !== this.jobKey;
       if (jobKey !== undefined) this.jobKey = jobKey;
       if (newJob || (!isPrinting && this.isPrinting)) {
-        this.pendingJump = null; this.headSegIdx = -1; this.headSegT = 0; this.onExtrusionPath = false; this.lastWsPosKey = "";
+        this.pendingJump = null; this.headSegIdx = -1; this.headSegT = 0;
+        this.visSeq = -1;
+        this.onExtrusionPath = false; this.lastWsPosKey = "";
         this.prevWsPos = null; this.activePrintLayer = 0;
       }
       this.isPrinting = !!isPrinting;
+      this.isPaused = !!paused;
       this.liveLayer = layer || 0;
       this.liveProgress = progress || 0;
       this.currentObjectName = currentObject || "";
-      this.excludedSet = new Set(excludedObjects || []);
+      this.excludedSet = new Set((excludedObjects || []).map(x => String(x).toLowerCase()));
 
       {
         if (isPrinting && curPosition && curPosition.valid) {
@@ -799,26 +842,42 @@
             this.pendingFrameStamp = stamp;
             this.lastFrameStamp = stamp;
           }
-          // Latest received coordinates, without extrapolation or easing.
-          this.nozzleTarget.set(curPosition.x, curPosition.z, -curPosition.y);
-
           const posKey = `${curPosition.x.toFixed(2)},${curPosition.y.toFixed(2)},${curPosition.z.toFixed(2)},${this.liveLayer},${this.currentObjectName}`;
+          if (!this.nozzleHasPos || paused) {
+            this.nozzleTarget?.set(curPosition.x, curPosition.z, -curPosition.y);
+            this.nozzleStart?.copy(this.nozzleTarget);
+            this.nozzleCurrent?.copy(this.nozzleTarget);
+            this.nozzleGroup?.position?.copy(this.nozzleTarget);
+            this.nozzleLerpElapsed = 1;
+          }
           if (!paused && posKey !== this.lastWsPosKey) {
             const nowMs = performance.now();
             let mvX = 0, mvZ = 0;
             if (this.prevWsPos && nowMs > this.prevWsTimeMs) {
               mvX = curPosition.x - this.prevWsPos.x;
               mvZ = (-curPosition.y) - (-this.prevWsPos.y);
-
+              const dtWs = (nowMs - this.prevWsTimeMs) / 1000;
+              if (dtWs > 0.012 && dtWs < 0.8) {
+                this.nozzleLerpDur = (this.nozzleLerpDur || 0.022) * 0.65 + dtWs * 0.35;
+              }
             }
             this.prevWsPos = { x: curPosition.x, y: curPosition.y, z: curPosition.z };
             this.prevWsTimeMs = nowMs;
             this.lastWsPosKey = posKey;
             this.lastWsMatchMs = nowMs;
+
+            // Smoothly glide nozzle cone purely from current visual pos -> real Klipper curPosition
+            this.nozzleStart?.copy(this.nozzleCurrent || this.nozzleTarget);
+            this.nozzleTarget?.set(curPosition.x, curPosition.z, -curPosition.y);
+            this.nozzleLerpElapsed = 0;
+
+            // Independently advance green extrusion fill strictly forward along the G-code toolpath
             this.onExtrusionPath = this.matchNozzleToToolpath(curPosition.x, curPosition.y, curPosition.z, this.liveLayer, mvX, mvZ);
           }
-          this.nozzleCurrent?.copy(this.nozzleTarget);
-          this.nozzleGroup?.position?.copy(this.nozzleTarget);
+          if (!this.nozzleHasPos) {
+            this.nozzleCurrent?.copy(this.nozzleTarget);
+            this.nozzleGroup?.position?.copy(this.nozzleTarget);
+          }
           this.nozzleHasPos = true;
           if (this.nozzleGroup) this.nozzleGroup.visible = true;
           this.dirty = true;
@@ -846,13 +905,13 @@
       this.excludedBuf.fill(0);
       let exCount = 0;
       for (const ob of this.parsed.objects) {
-        if (this.excludedSet.has(ob.name) && exCount < MAX_EXCLUDED) this.excludedBuf[exCount++] = ob.id;
+        if (this.excludedSet.has(ob.name.toLowerCase()) && exCount < MAX_EXCLUDED) this.excludedBuf[exCount++] = ob.id;
       }
 
       const maxL = this.parsed.meta.totalLayers || 1;
       const visL = this.followLive ? maxL : this.maxVisibleLayer;
       const hs = (this.isPrinting && this.headSegIdx >= 0)
-        ? Math.max(0, Math.min(1, (this.headSegIdx + this.headSegT) / Math.max(1, this.parsed.segCount)))
+        ? (this.visSeq >= 0 ? this.visSeq : Math.max(0, Math.min(1, (this.headSegIdx + this.headSegT) / Math.max(1, this.parsed.segCount))))
         : -1.0;
 
       for (const mat of [this.solidMat, this.ghostDepthMat, this.ghostMat]) {
@@ -861,12 +920,13 @@
         u.uColorMode.value = modeInt;
         u.uIsPrinting.value = this.isPrinting ? 1 : 0;
         u.uDoneLayer.value = this.liveLayer;
+        if (u.uActiveLayer) u.uActiveLayer.value = this.activePrintLayer || this.liveLayer || 1;
         u.uDoneSeq.value = Math.max(0, Math.min(1, this.liveProgress / 100));
         u.uHeadSeq.value = hs;
         u.uMaxVisLayer.value = visL;
         u.uExcludedCount.value = exCount;
       }
-      const showGhost = this.isPrinting && modeInt === 0;
+      const showGhost = this.isPrinting && modeInt === 0 && this.showGhostShell;
       if (this.ghostDepthMesh) this.ghostDepthMesh.visible = showGhost;
       this.ghostMesh.visible = showGhost;
       this.dirty = true;

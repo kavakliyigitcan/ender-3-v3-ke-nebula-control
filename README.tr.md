@@ -179,8 +179,10 @@ Yedek doğrulaması başarısız olursa veya `.nebula-switch` dizini bulunursa k
 
 ## Baskı takibi
 
-- Nozzle simgesi son alınan XYZ konumunu gösterir. Katman, Z yüksekliği ve aktif nesne G-code üzerindeki yol eşleştirmesini sınırlar.
-- **Paket** ardışık konum mesajları arasındaki süreyi, **Çizim** ise mesajın işlenmesinden WebGL çizim çağrısının dönüşüne kadar geçen süreyi gösterir. Fiziksel nozzle ile ekran arasındaki toplam gecikme ayrıca ölçülmelidir.
+- Nozzle simgesi son alınan XYZ konumunu gösterir. Katman, Z yüksekliği (Bed Mesh telafisi dahil) ve aktif nesne (büyük/küçük harf duyarsız) G-code üzerindeki ileri yönlü yol eşleştirmesini yönetir.
+- Sol 3D araç çubuğundaki **Hayalet** düğmesiyle basılmamış üst gövdeyi tek tıkla gizleyip aktif katmandaki iç dolgu ve duvarları engelsiz inceleyebilirsiniz.
+- İsteğe bağlı yüksek hızlı takip: [deploy/nebula_live_pos.py](deploy/nebula_live_pos.py) ve [deploy/S99nebula_live_pos](deploy/S99nebula_live_pos) kurulduğunda Klipper `motion_report/dump_trapq` üzerinden salt-okunur **50 Hz (~20 ms)** konum akışı (`:9998`) etkinleşir (tarayıcı kapalıyken %0 CPU; kurulu değilse panel sessizce stok `:9999` akışını kullanır).
+- **Paket** ardışık konum mesajları arasındaki süreyi, **Çizim** ise mesajın işlenmesinden WebGL çizim çağrısının dönüşüne kadar geçen süreyi gösterir.
 - G-code ayrıştırma bir Web Worker içinde yapılır. Büyük modellerde bellek bütçesini korumak için bazı çizgiler atlanabilir. Önizleme, basılan plastiğin tahmini bir gösterimidir.
 - Sıcaklık grafikleri, tabla ölçümleri, dosya yönetimi ve isteğe bağlı kamera görünümü aynı paneldedir.
 
