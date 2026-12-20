@@ -709,8 +709,47 @@
   let lastMeshSig = "";
   let lastChartTs = 0;
   let lastLoadFailMs = 0;
+  let lastFastDomMs = 0;
   let panelHost = api.host;
-  function onStateUpdate(s) {
+  function onStateUpdate(s, kind) {
+    // Fast-path for Method 2 raw trapq kinematic horizon batches (zero DOM churn!)
+    if (kind === "fast_tq") {
+      if (viewer && !previewingOtherFile && viewer.ingestTrapq) {
+        viewer.ingestTrapq(s.trapqBatch, s.trapqPt, s.trapqPerfMs);
+      }
+      return;
+    }
+    // Fast-path for 66 Hz position packets: always update 3D state immediately, throttle heavy DOM layout & skip DOM while hidden!
+    if (kind === "fast_pos" && panelHost === api.host) {
+      const activeJob = s.state === 1 || s.state === 5;
+      const dispLayer = s.state === 2 ? (s.lastValidLayer || s.TotalLayer) : s.layer;
+      const pct = activeJob || s.state === 2 ? Math.max(0, Math.min(100, s.printProgress)) : 0;
+      if (viewer && !previewingOtherFile) {
+        viewer.syncLiveState({
+          stamp: s.positionStamp,
+          paused: s.state === 5,
+          jobKey: s.printFileName + "|" + (s.printId || ""),
+          isPrinting: activeJob,
+          layer: dispLayer,
+          progress: pct,
+          curPosition: s.curPosition,
+          currentObject: s.current_object,
+          excludedObjects: s.excluded_objects
+        });
+      }
+      if (typeof document !== "undefined" && document.hidden) return;
+      const nowMs = Date.now();
+      if (nowMs - lastFastDomMs < 65) return;
+      lastFastDomMs = nowMs;
+      if (s.curPosition.valid) {
+        $("pos-x").textContent = s.curPosition.x.toFixed(2);
+        $("pos-y").textContent = s.curPosition.y.toFixed(2);
+        $("pos-z").textContent = s.curPosition.z.toFixed(2);
+      }
+      const hudLayer = (activeJob && dispLayer === 0 && viewer && viewer.activePrintLayer > 0) ? viewer.activePrintLayer : dispLayer;
+      $("stat-layer").textContent = `${hudLayer} / ${s.TotalLayer || (viewer && viewer.parsed && viewer.parsed.meta.totalLayers) || 0}`;
+      return;
+    }
     if (panelHost !== api.host) {
       panelHost = api.host;
       sysMetrics = null;
@@ -1482,6 +1521,20 @@
     };
     $("btn-use-esp32-cam").onclick = () => { const host = esp32Host(); if (host) $("set-cam-url").value = `http://${host}:81/stream`; };
     $("btn-use-nebula-cam").onclick = () => { $("set-cam-url").value = `http://${api.host}:8080/?action=stream`; };
+
+    // Clean recovery when returning from another browser tab or unfocused/minimized Windows app
+    const handleWakeUp = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (!api.connected) api.connect();
+      else if (api.connectFastPos) api.connectFastPos();
+      onStateUpdate(api.state);
+      if (viewer && viewer.wakeUp) viewer.wakeUp();
+      if (tempChart) tempChart.draw();
+      if (meshMini) meshMini.dirty = true;
+      if (meshLarge && activeView === "calibration") meshLarge.dirty = true;
+    };
+    document.addEventListener("visibilitychange", handleWakeUp);
+    window.addEventListener("focus", handleWakeUp);
 
     // Connect live!
     api.onUpdate(onStateUpdate);

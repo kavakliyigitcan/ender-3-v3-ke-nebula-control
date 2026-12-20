@@ -155,7 +155,7 @@
 
     onUpdate(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
     onConsole(fn) { this.consoleListeners.add(fn); return () => this.consoleListeners.delete(fn); }
-    emit() { for (const fn of this.listeners) fn(this.state); }
+    emit(kind) { for (const fn of this.listeners) fn(this.state, kind); }
     logConsole(dir, text) {
       const item = { t: new Date().toLocaleTimeString(), dir, text };
       for (const fn of this.consoleListeners) fn(item);
@@ -245,24 +245,36 @@
         if (this.fastWs !== fws) return;
         let p;
         try { p = JSON.parse(ev.data); } catch (_) { return; }
-        if (typeof p.x !== "number" || typeof p.y !== "number" || typeof p.z !== "number") return;
         const s = this.state;
         const stamp = globalThis.performance?.now() ?? Date.now();
+        if (Array.isArray(p.tq) && p.tq.length) {
+          s.trapqBatch = p.tq;
+          s.trapqPt = typeof p.pt === "number" ? p.pt : null;
+          s.trapqPerfMs = stamp;
+          if (typeof p.fp === "number" && p.fp > 0) s.filePosition = p.fp;
+          this.lastFastPosMs = Date.now();
+          this.emit("fast_tq");
+          return;
+        }
+        if (typeof p.x !== "number" || typeof p.y !== "number" || typeof p.z !== "number") return;
         s.positionInterval = s.positionStamp == null ? null : stamp - s.positionStamp;
         s.positionStamp = stamp;
+        if (typeof p.fp === "number" && p.fp >= 0) s.filePosition = p.fp;
+        if (typeof p.pt === "number") { s.trapqPt = p.pt; s.trapqPerfMs = stamp; }
         s.curPosition = {
           x: p.x,
           y: p.y,
           z: p.z,
           valid: true,
-          extruding: typeof p.e === "number" ? p.e === 1 : undefined
+          extruding: typeof p.e === "number" ? p.e === 1 : undefined,
+          filePos: typeof p.fp === "number" ? p.fp : s.filePosition
         };
         if (typeof p.l === "number" && p.l >= 0) {
           if (p.l >= (s.layer || 0) || s.state !== 1) s.layer = p.l;
           if (p.l > 0) s.lastValidLayer = Math.max(s.lastValidLayer || 0, p.l);
         }
         this.lastFastPosMs = Date.now();
-        this.emit();
+        this.emit("fast_pos");
       };
       fws.onclose = () => {
         if (this.fastWs !== fws) return;

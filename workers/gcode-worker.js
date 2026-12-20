@@ -50,6 +50,7 @@ self.onmessage = async function(ev) {
       parsed.segPos.buffer,
       parsed.segLayers.buffer,
       parsed.segObjs.buffer,
+      parsed.segFilePos.buffer,
       parsed.layerBounds.buffer
     ];
     self.postMessage({ id, type: "done", data: parsed }, transfers);
@@ -93,6 +94,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
   let sType = new Uint8Array(cap);
   let sSpeed = new Float32Array(cap);
   let sObj = new Uint16Array(cap);
+  let sFilePos = new Uint32Array(cap);
   let segCount = 0;
 
   let tCap = Math.min(40000, Math.max(4096, Math.floor(totalLines * 0.08)));
@@ -107,6 +109,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
     const nt = new Uint8Array(cap); nt.set(sType); sType = nt;
     const ns = new Float32Array(cap); ns.set(sSpeed); sSpeed = ns;
     const no = new Uint16Array(cap); no.set(sObj); sObj = no;
+    const nf = new Uint32Array(cap); nf.set(sFilePos); sFilePos = nf;
   }
   function pushTravel(ax, ay, az, bx, by, bz) {
     if (tCount >= 40000) return;
@@ -172,7 +175,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
         if (j % 2 && sLayer[j] === sLayer[j-1]) continue;
         sPos.copyWithin(dst*6, j*6, j*6+6);
         sLayer[dst]=sLayer[j]; sType[dst]=sType[j];
-        sSpeed[dst]=sSpeed[j]; sObj[dst]=sObj[j]; dst++;
+        sSpeed[dst]=sSpeed[j]; sObj[dst]=sObj[j]; sFilePos[dst]=sFilePos[j]; dst++;
       }
       segCount = dst;
       if (dst >= maxSegs) return;
@@ -190,6 +193,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
       if (spd < meta.minSpeed) meta.minSpeed = spd;
     }
     sObj[segCount] = curObjId;
+    sFilePos[segCount] = curLineBytePos;
     if (curObjId > 0) {
       const ob = objects[curObjId - 1];
       if (ax < ob.minX) ob.minX = ax; if (bx < ob.minX) ob.minX = bx;
@@ -214,12 +218,24 @@ function parseAndBuild3D(text, perfMode, onPct) {
 
   let inThumb = false;
   let pos = 0, lineNo = 0;
+  let bytePos = (text.length > 0 && text.charCodeAt(0) === 0xFEFF) ? 3 : 0;
+  let curLineBytePos = 0;
   const len = text.length;
   const strideCheck = Math.max(2000, Math.floor(totalLines / 15));
 
   while (pos < len) {
     let nl = text.indexOf("\n", pos);
     if (nl === -1) nl = len;
+    curLineBytePos = bytePos;
+    let lineBytes = nl < len ? 1 : 0;
+    for (let bi = pos; bi < nl; bi++) {
+      const cc = text.charCodeAt(bi);
+      if (cc < 0x80) lineBytes += 1;
+      else if (cc < 0x800) lineBytes += 2;
+      else if (cc >= 0xD800 && cc <= 0xDBFF) { lineBytes += 4; bi++; }
+      else lineBytes += 3;
+    }
+    bytePos += lineBytes;
     let line = text.substring(pos, nl);
     pos = nl + 1;
     lineNo++;
@@ -492,6 +508,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
   const segPos = sPos.slice(0, segCount * 6);
   const segLayers = sLayer.slice(0, segCount);
   const segObjs = sObj.slice(0, segCount);
+  const segFilePos = sFilePos.slice(0, segCount);
   const maxLyr = Math.max(1, meta.totalLayers || 1);
   const layerBounds = new Uint32Array((maxLyr + 2) * 2);
   layerBounds.fill(0xFFFFFFFF);
@@ -513,6 +530,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
     segPos,
     segLayers,
     segObjs,
+    segFilePos,
     layerBounds,
     travelCount: tCount,
     travelPositions: tPos.slice(0, tCount * 6),

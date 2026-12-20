@@ -254,7 +254,15 @@
       this.pendingJump = null; this.headSegIdx = -1;
       this.headSegT = 0;
       this.missedMatches = 0;
+      this.lastGoodMatchMs = 0;
+      this.zBias = 0;
+      this.zBiasReady = false;
       this.visSeq = -1;
+      this.clientTrapq = [];
+      this.clientPtBase = null;
+      this.clientPerfBase = 0;
+      this.jobFile = "";
+      this.jobId = "";
       this.onExtrusionPath = false;
       this.prevWsPos = null;
       this.prevWsTimeMs = 0;
@@ -538,6 +546,68 @@
       localStorage.setItem("nc_blue_trail", this.blueTrail ? "1" : "0");
       this.updateUniforms();
     }
+
+    ingestTrapq(batch, pt, perfMs) {
+      if (!Array.isArray(batch) || !batch.length) return;
+      if (!this.clientTrapq) this.clientTrapq = [];
+      const lastT0 = this.clientTrapq.length ? this.clientTrapq[this.clientTrapq.length - 1][0] : -1;
+      for (const mv of batch) {
+        if (Array.isArray(mv) && mv.length >= 10 && mv[0] > lastT0 - 1e-5) {
+          this.clientTrapq.push(mv);
+        }
+      }
+      if (this.clientTrapq.length > 480) this.clientTrapq.splice(0, this.clientTrapq.length - 480);
+      if (typeof pt === "number" && pt > 0) {
+        const now = typeof perfMs === "number" ? perfMs : performance.now();
+        if (this.clientPtBase == null || Math.abs((this.clientPtBase + (now - this.clientPerfBase) / 1000) - pt) > 0.08) {
+          this.clientPtBase = pt;
+          this.clientPerfBase = now;
+        } else {
+          const pred = this.clientPtBase + (now - this.clientPerfBase) / 1000;
+          this.clientPtBase = pred * 0.8 + pt * 0.2;
+          this.clientPerfBase = now;
+        }
+      }
+      this.dirty = true;
+    }
+
+    evalClientTrapq(nowMs) {
+      if (!this.clientTrapq || !this.clientTrapq.length || this.clientPtBase == null) return false;
+      const pt = this.clientPtBase + (nowMs - this.clientPerfBase) / 1000;
+      while (this.clientTrapq.length > 2 && (this.clientTrapq[0][0] + this.clientTrapq[0][1]) < (pt - 0.35)) {
+        this.clientTrapq.shift();
+      }
+      for (let i = 0; i < this.clientTrapq.length; i++) {
+        const mv = this.clientTrapq[i];
+        const t0 = mv[0], dur = mv[1];
+        if (pt < t0) break;
+        if (pt <= t0 + dur) {
+          const dt = pt - t0;
+          const dist = (mv[2] + 0.5 * mv[3] * dt) * dt;
+          const x = mv[4] + mv[7] * dist;
+          const y = mv[5] + mv[8] * dist;
+          const z = mv[6] + mv[9] * dist;
+          this.nozzleCurrent.set(x, z, -y);
+          this.nozzleTarget.copy(this.nozzleCurrent);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    wakeUp() {
+      this.lastTick = typeof performance !== "undefined" ? performance.now() : Date.now();
+      if (this.nozzleHasPos && this.nozzleCurrent && this.nozzleTarget) {
+        this.nozzleCurrent.copy(this.nozzleTarget);
+        this.nozzleStart?.copy(this.nozzleTarget);
+        this.nozzleGroup?.position?.copy(this.nozzleCurrent);
+      }
+      if (this.parsed && this.headSegIdx >= 0) {
+        this.visSeq = Math.max(0, Math.min(1, (this.headSegIdx + this.headSegT) / Math.max(1, this.parsed.segCount)));
+        this.updateUniforms();
+      }
+      this.dirty = true;
+    }
     setPerfMode(enabled) {
       this.perfMode = !!enabled;
       localStorage.setItem("nc_perf_mode", this.perfMode ? "1" : "0");
@@ -556,8 +626,16 @@
         this.lastTick = now;
 
         if (this.nozzleGroup && this.nozzleGroup.visible && this.nozzleHasPos) {
-          // 1. Pure ground-truth 60 FPS tracking (direct lock at 50Hz to preserve sharp 90-deg corners; linear glide on 4Hz fallback)
-          if (this.nozzleCurrent.distanceToSquared(this.nozzleTarget) > 0.0001) {
+          // Hybrid Method 1 + Method 2:
+          // - Method 2 (144/240/60 Hz native monitor kinematics from raw trapq horizon when !perfMode)
+          // - Method 1 (Direct lock at 66Hz pre-evaluated packets on tablets/perfMode, or linear glide on 4Hz stock fallback)
+          let usedTrapq = false;
+          if (!this.perfMode && this.isPrinting && !this.isPaused && this.evalClientTrapq(now)) {
+            this.nozzleGroup.position.copy(this.nozzleCurrent);
+            this.dirty = true;
+            usedTrapq = true;
+          }
+          if (!usedTrapq && this.nozzleCurrent.distanceToSquared(this.nozzleTarget) > 0.0001) {
             if (!this.nozzleStart || (this.nozzleLerpDur || 0.022) <= 0.045) {
               this.nozzleCurrent.copy(this.nozzleTarget);
             } else {
@@ -569,14 +647,14 @@
             this.nozzleGroup.position.copy(this.nozzleCurrent);
             this.dirty = true;
           }
-          // 2. Monotonic forward easing for green extrusion fill (plastic never un-prints!)
+          // 2. Self-healing smooth extrusion fill (snaps immediately if corrected backward or after tab wakeup)
           if (this.isPrinting && !this.isPaused && this.parsed && this.headSegIdx >= 0) {
             const tgtSeq = Math.max(0, Math.min(1, (this.headSegIdx + this.headSegT) / Math.max(1, this.parsed.segCount)));
-            if (this.visSeq < 0 || tgtSeq < this.visSeq) {
+            if (this.visSeq < 0 || tgtSeq < this.visSeq || (tgtSeq - this.visSeq) > 0.025) {
               this.visSeq = tgtSeq;
               this.updateUniforms();
             } else if (tgtSeq - this.visSeq > 1e-6) {
-              this.visSeq += (tgtSeq - this.visSeq) * Math.min(1, dt * 28);
+              this.visSeq += (tgtSeq - this.visSeq) * Math.min(1, dt * 32);
               if (tgtSeq - this.visSeq < 1e-5) this.visSeq = tgtSeq;
               this.updateUniforms();
             }
@@ -609,7 +687,12 @@
       this.pendingJump = null; this.headSegIdx = -1;
       this.headSegT = 0;
       this.missedMatches = 0;
+      this.lastGoodMatchMs = 0;
+      this.zBias = 0;
+      this.zBiasReady = false;
       this.visSeq = -1;
+      this.clientTrapq = [];
+      this.clientPtBase = null;
       this.onExtrusionPath = false;
       this.lastWsPosKey = "";
       this.activePrintLayer = 0;
@@ -639,7 +722,7 @@
     runWorker(payload, onProgress) {
       return new Promise((resolve, reject) => {
         this.killWorker("Yeni yükleme başlatıldı");
-        const worker = new Worker("workers/gcode-worker.js?v=20261220k");
+        const worker = new Worker("workers/gcode-worker.js?v=20261220l");
         this.worker = worker;
         this.pendingReject = reject;
         const id = ++this.reqId;
@@ -735,9 +818,9 @@
 
     // Only advance on a close match in the reported layer. Travel moves
     // still drive the marker independently of the estimated extrusion path.
-    matchNozzleToToolpath(px, py, pz, wsLayer, mvX, mvZ) {
+    matchNozzleToToolpath(px, py, pz, wsLayer, mvX, mvZ, filePos) {
       if (!this.parsed || !this.parsed.segPos || !this.parsed.layerBounds) return false;
-      const { segPos, segLayers, segObjs, layerBounds, segCount, objects, meta } = this.parsed;
+      const { segPos, segLayers, segObjs, segFilePos, layerBounds, segCount, objects, meta } = this.parsed;
       const maxL = Math.max(1, meta.totalLayers || 1);
       const tz = -py; // Three.js Z = -printerY
 
@@ -751,97 +834,175 @@
       }
 
       if (wsLayer < 0 || wsLayer > maxL || !Number.isFinite(pz)) return false;
-      const candidates = wsLayer === 0
-        ? [1, 0]
-        : [wsLayer, ...(wsLayer < maxL ? [wsLayer + 1] : []), ...(wsLayer > 1 ? [wsLayer - 1] : [])];
-      // Bed Mesh Z compensation on live_position can shift Z by +-1.0 mm relative to G-code Z
-      const zTolerance = Math.max(1.25, (meta.layerHeight || 0.2) * 4.0);
+      const lh = meta.layerHeight || 0.2;
+      // Track Bed Mesh Z bias smoothly so relative layer separation stays tight (prevents flashing Layer L+1 early!)
+      const relZTol = this.zBiasReady ? Math.max(0.16, lh * 0.78) : Math.max(1.25, lh * 4.0);
+      const absZTol = Math.max(1.35, lh * 4.5);
 
       const mvLen = Math.hypot(mvX, mvZ);
       const hasDir = mvLen > 0.25;
       const ux = hasDir ? mvX / mvLen : 0, uz = hasDir ? mvZ / mvLen : 0;
+      const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
 
-      // Monotonic forward search: first try a tight forward window from headSegIdx so we never jump back or skip ahead
-      const searchRange = (minI, maxI) => {
-        let bI = -1, bT = 0, bScore = 12.25;
+      const scoreSegment = (i, prefLayer) => {
+        if (targetObjId > 0 && segObjs && segObjs[i] > 0 && segObjs[i] !== targetObjId) return null;
+        const o = i * 6;
+        const ax = segPos[o], az = segPos[o + 2], bx = segPos[o + 3], bz = segPos[o + 5];
+        const vx = bx - ax, vz = bz - az;
+        const lenSq = vx * vx + vz * vz;
+        let t = 0;
+        if (lenSq > 1e-6) t = Math.max(0, Math.min(1, ((px - ax) * vx + (tz - az) * vz) / lenSq));
+        const dx = px - (ax + vx * t), dz = tz - (az + vz * t);
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 1.44) return null;
+        const pathZ = segPos[o + 1] + t * (segPos[o + 4] - segPos[o + 1]);
+        const rawDz = pz - pathZ;
+        if (Math.abs(rawDz) > absZTol) return null;
+        const zErr = this.zBiasReady ? Math.abs(rawDz - this.zBias) : Math.abs(rawDz);
+        if (zErr > relZTol) return null;
+
+        const lyr = segLayers[i];
+        const lyrPen = (prefLayer > 0 && lyr !== prefLayer) ? 0.35 : 0;
+        let dirPenalty = 0;
+        if (hasDir && lenSq > 0.04) {
+          const invL = 1 / Math.sqrt(lenSq);
+          const dot = (vx * invL) * ux + (vz * invL) * uz;
+          if (dot < -0.35) dirPenalty = 1.4;
+          else if (dot > 0.5) dirPenalty = -0.25;
+        }
+        const seqPenalty = (this.headSegIdx >= 0) ? Math.min(1.2, Math.abs(i - this.headSegIdx) * 0.0012) : 0;
+        return { i, t, dSq, rawDz, score: dSq + zErr * 0.4 + lyrPen + dirPenalty + seqPenalty };
+      };
+
+      // ---- TRACK A: Exact Klipper virtual_sdcard.file_position ceiling (mathematically prevents end-of-layer jumps & self-heals after background tabs!) ----
+      if (typeof filePos === "number" && filePos > 0 && segFilePos && segFilePos.length === segCount && !meta.truncated) {
+        // Binary search highest segment index whose G-code byte offset <= filePos + 96
+        let lo = 0, hi = segCount - 1, maxQueued = 0;
+        const targetFp = filePos + 96;
+        while (lo <= hi) {
+          const mid = (lo + hi) >>> 1;
+          if (segFilePos[mid] <= targetFp) { maxQueued = mid; lo = mid + 1; }
+          else hi = mid - 1;
+        }
+        const minQueued = Math.max(0, maxQueued - 260);
+
+        // Self-heal immediately if headSegIdx ever drifted ahead of Klipper's SD reader OR lagged behind while tab was hidden!
+        let selfHeal = false;
+        if (this.headSegIdx > maxQueued) {
+          this.headSegIdx = maxQueued;
+          this.headSegT = 0;
+          selfHeal = true;
+        } else if (this.headSegIdx >= 0 && this.headSegIdx < minQueued - 80) {
+          this.headSegIdx = minQueued;
+          this.headSegT = 0;
+          selfHeal = true;
+        } else if (this.lastGoodMatchMs > 0 && (nowMs - this.lastGoodMatchMs) > 1200) {
+          selfHeal = true;
+        }
+
+        const startI = (this.headSegIdx < 0 || selfHeal) ? minQueued : Math.max(minQueued, this.headSegIdx - 4);
+        const endI = Math.min(segCount, maxQueued + 1);
+        let best = null;
+        for (let i = startI; i < endI; i++) {
+          const cand = scoreSegment(i, 0);
+          if (cand && (!best || cand.score < best.score)) best = cand;
+        }
+        if (best) {
+          if (!selfHeal && this.headSegIdx >= 0 && (best.i < this.headSegIdx - 4 || (best.i === this.headSegIdx && best.t < this.headSegT - 0.05))) {
+            return false;
+          }
+          this.headSegIdx = best.i;
+          this.headSegT = best.t;
+          this.activePrintLayer = segLayers[best.i] || 1;
+          this.lastGoodMatchMs = nowMs;
+          this.missedMatches = 0;
+          if (best.dSq < 0.36) {
+            this.zBias = this.zBiasReady ? (this.zBias * 0.85 + best.rawDz * 0.15) : best.rawDz;
+            this.zBiasReady = true;
+          }
+          return true;
+        }
+        return false;
+      }
+
+      // ---- TRACK B: Stock :9999 4Hz fallback (when :9998 / filePos is absent) ----
+      const candidates = wsLayer === 0
+        ? [1, 0]
+        : [wsLayer, ...(wsLayer < maxL ? [wsLayer + 1] : []), ...(wsLayer > 1 ? [wsLayer - 1] : [])];
+
+      const searchRange = (minI, maxI, useLayerFloor) => {
+        let best = null;
         for (const lyr of candidates) {
           const bo = lyr * 2;
           if (bo + 1 >= layerBounds.length) continue;
           let s0 = layerBounds[bo], s1 = layerBounds[bo + 1];
           if (s0 === 0xFFFFFFFF || s1 <= s0) continue;
-          if (minI > s0) s0 = minI;
-          if (maxI < s1) s1 = maxI;
+          const effMin = useLayerFloor && lyr === (wsLayer || 1) && minI < s0 ? s0 : minI;
+          const effMax = useLayerFloor && lyr === (wsLayer || 1) && maxI < s0 ? Math.min(s1, s0 + 180) : maxI;
+          if (effMin > s0) s0 = effMin;
+          if (effMax < s1) s1 = effMax;
           if (s1 <= s0) continue;
 
           for (let i = s0; i < s1; i++) {
-            if (targetObjId > 0 && segObjs && segObjs[i] > 0 && segObjs[i] !== targetObjId) continue;
             if (segLayers[i] !== lyr) continue;
-            const o = i * 6;
-            const ax = segPos[o], az = segPos[o + 2], bx = segPos[o + 3], bz = segPos[o + 5];
-            const vx = bx - ax, vz = bz - az;
-            const lenSq = vx * vx + vz * vz;
-            let t = 0;
-            if (lenSq > 1e-6) t = Math.max(0, Math.min(1, ((px - ax) * vx + (tz - az) * vz) / lenSq));
-            const dx = px - (ax + vx * t), dz = tz - (az + vz * t);
-            const dSq = dx * dx + dz * dz;
-            if (dSq > 1.44) continue;
-            const pathZ = segPos[o + 1] + t * (segPos[o + 4] - segPos[o + 1]);
-            const dzErr = Math.abs(pathZ - pz);
-            if (dzErr > zTolerance) continue;
-
-            const lyrPen = (lyr === (wsLayer || 1)) ? 0 : 0.45;
-            let dirPenalty = 0;
-            if (hasDir && lenSq > 0.04) {
-              const invL = 1 / Math.sqrt(lenSq);
-              const dot = (vx * invL) * ux + (vz * invL) * uz;
-              if (dot < -0.35) dirPenalty = 1.4;
-              else if (dot > 0.5) dirPenalty = -0.25;
-            }
-            const seqPenalty = (this.headSegIdx >= 0) ? Math.min(1.5, Math.max(0, i - this.headSegIdx) * 0.001) : 0;
-            const score = dSq + dzErr * 0.15 + lyrPen + dirPenalty + seqPenalty;
-            if (score < bScore) { bScore = score; bI = i; bT = t; }
+            const cand = scoreSegment(i, wsLayer || 1);
+            if (cand && (!best || cand.score < best.score)) best = cand;
           }
-          if (bI >= 0 && bScore <= 1.0 && lyr === (wsLayer || 1)) break;
+          if (best && best.score <= 1.0 && lyr === (wsLayer || 1)) break;
         }
-        return bI >= 0 ? { i: bI, t: bT } : null;
+        return best;
       };
 
       let hit = null;
+      const longStale = this.lastGoodMatchMs > 0 && (nowMs - this.lastGoodMatchMs) > 2500;
       if (this.headSegIdx >= 0) {
-        // 1) Tight sequential window (+160 segments) — crosses layer N end -> layer N+1 start (+1 seg) cleanly without mid-air G0 false hits!
-        hit = searchRange(this.headSegIdx, Math.min(segCount, this.headSegIdx + 160));
-        if (!hit) {
-          this.missedMatches = (this.missedMatches || 0) + 1;
-          // 2) Only widen after 18+ consecutive extruding misses (e.g. an entire EXCLUDE_OBJECT was skipped)
-          if (this.missedMatches >= 18) {
-            hit = searchRange(this.headSegIdx, segCount);
-          }
+        hit = searchRange(this.headSegIdx, Math.min(segCount, this.headSegIdx + 180), true);
+        if (!hit && longStale) {
+          this.zBiasReady = false;
+          hit = searchRange(this.headSegIdx, segCount, true);
         }
       } else {
-        // Initial lock on page load / new print
-        hit = searchRange(0, segCount);
+        hit = searchRange(0, segCount, false);
       }
 
       if (hit) {
-        if (this.headSegIdx >= 0 && (hit.i < this.headSegIdx || (hit.i === this.headSegIdx && hit.t < this.headSegT))) {
+        if (this.headSegIdx >= 0 && !longStale && (hit.i < this.headSegIdx || (hit.i === this.headSegIdx && hit.t < this.headSegT))) {
           return false;
         }
         this.missedMatches = 0;
+        this.lastGoodMatchMs = nowMs;
         this.pendingJump = null;
         this.headSegIdx = hit.i;
         this.headSegT = hit.t;
         this.activePrintLayer = segLayers[hit.i] || 1;
+        if (hit.dSq < 0.36) {
+          this.zBias = this.zBiasReady ? (this.zBias * 0.85 + hit.rawDz * 0.15) : hit.rawDz;
+          this.zBiasReady = true;
+        }
         return true;
       }
       return false;
     }
 
     syncLiveState({ stamp, paused, jobKey, isPrinting, layer, progress, curPosition, currentObject, excludedObjects }) {
-      const newJob = jobKey !== undefined && jobKey !== this.jobKey;
-      if (jobKey !== undefined) this.jobKey = jobKey;
+      let newJob = false;
+      if (jobKey !== undefined) {
+        const [rawFile, rawId] = String(jobKey).split("|");
+        const normFile = (rawFile || "").split("/").pop();
+        const normId = rawId || "";
+        // Do NOT reset mid-print when printId lazily populates from "" -> "176..." for the same file!
+        if (normFile && this.jobFile && normFile !== this.jobFile) newJob = true;
+        else if (normId && this.jobId && normId !== this.jobId) newJob = true;
+        else if (this.jobKey !== undefined && !normFile && !normId && jobKey !== this.jobKey) newJob = true;
+        if (normFile) this.jobFile = normFile;
+        if (normId) this.jobId = normId;
+        this.jobKey = jobKey;
+      }
       if (newJob || (!isPrinting && this.isPrinting)) {
         this.pendingJump = null; this.headSegIdx = -1; this.headSegT = 0; this.missedMatches = 0;
-        this.visSeq = -1;
+        this.lastGoodMatchMs = 0; this.zBias = 0; this.zBiasReady = false;
+        this.visSeq = -1; this.clientTrapq = []; this.clientPtBase = null;
+        if (!isPrinting) { this.jobFile = ""; this.jobId = ""; }
         this.onExtrusionPath = false; this.lastWsPosKey = "";
         this.prevWsPos = null; this.activePrintLayer = 0;
       }
@@ -891,7 +1052,7 @@
             if (curPosition.extruding === false && this.headSegIdx >= 0) {
               this.onExtrusionPath = false;
             } else {
-              this.onExtrusionPath = this.matchNozzleToToolpath(curPosition.x, curPosition.y, curPosition.z, this.liveLayer, mvX, mvZ);
+              this.onExtrusionPath = this.matchNozzleToToolpath(curPosition.x, curPosition.y, curPosition.z, this.liveLayer, mvX, mvZ, curPosition.filePos);
             }
           }
           if (!this.nozzleHasPos) {

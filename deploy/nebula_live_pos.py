@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""NEBULA CONTROL — True 25 Hz (40 ms) Read-Only Klipper Kinematic Position Bridge (port 9998).
+"""NEBULA CONTROL — Hybrid Method 1 + Method 2 Klipper Kinematic Bridge (port 9998).
 Pure Python 3 stdlib (zero dependencies).
-Subscribes to Klipper's read-only motion_report/dump_trapq + toolhead.estimated_print_time
-ONLY while >=1 browser is connected (0% CPU when idle). Evaluates exact MCU stepper
-kinematics P(t) = P0 + (v0 + 0.5*a*dt)*dt * dir at the exact current MCU print_time.
-Never writes commands to Klipper, never modifies printer state or safety limits.
+- Method 1 (Fast 66 Hz / 15 ms pre-evaluated XYZ + Extruder gate + G-code file_position)
+  for tablets, phones, Performance Mode, and instant toolpath byte-offset locking.
+- Method 2 (Raw `trapq` kinematic polynomial horizon pushed ~4 Hz) so 60/120/144/240 Hz
+  desktop monitors evaluate exact sub-millimeter kinematics on every native display frame!
+- TCP write-buffer backpressure protection prevents queue buildup on backgrounded browser tabs.
+- 0% CPU when no browser is connected; strictly read-only (never sends commands to Klipper).
 """
 import asyncio
 import base64
@@ -20,9 +22,10 @@ import time
 HOST = "0.0.0.0"
 PORT = 9998
 UDS_PATH = "/tmp/klippy_uds"
-TICK_INTERVAL = 0.012  # ~83 Hz (12 ms) + TCP_NODELAY
-TRAPQ_JITTER_DELAY = 0.26  # 260 ms matches Klipper's 250 ms dump_trapq batch flush -> zero stalls!
+TICK_INTERVAL = 0.015  # ~66 Hz (15 ms) + TCP_NODELAY + raw trapq horizon
+TRAPQ_JITTER_DELAY = 0.26  # 260 ms safety margin behind MCU clock -> zero batch starvation
 MAX_CLIENTS = 6
+MAX_WRITE_BUF = 16384  # Skip pushing to backgrounded/throttled tabs with >16 KB queued
 WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 CLOCK_QUERY = (
@@ -33,7 +36,7 @@ CLOCK_QUERY = (
             "objects": {
                 "toolhead": ["estimated_print_time"],
                 "motion_report": ["live_position"],
-                "virtual_sdcard": ["layer"],
+                "virtual_sdcard": ["layer", "file_position"],
             }
         },
     })
@@ -65,9 +68,11 @@ clients = set()
 stop_flag = False
 trapq = collections.deque(maxlen=4000)
 ext_trapq = collections.deque(maxlen=4000)
-clock_offset = None  # estimated_print_time - time.monotonic()
+pending_tq_push = collections.deque(maxlen=120)
+clock_offset = None
 fallback_pos = None
 current_layer = 0
+current_fpos = 0
 
 
 def make_ws_frame(payload: bytes, opcode: int = 0x81) -> bytes:
@@ -80,8 +85,6 @@ def make_ws_frame(payload: bytes, opcode: int = 0x81) -> bytes:
 
 
 def eval_trapq(pt: float):
-    """Evaluate exact physical toolhead position at MCU print_time `pt`."""
-    # Prune moves that ended > 0.4s ago
     while len(trapq) > 2 and (trapq[0][0] + trapq[0][1]) < (pt - 0.4):
         trapq.popleft()
 
@@ -112,7 +115,6 @@ def eval_trapq(pt: float):
 
 
 def eval_extruding(pt: float) -> int:
-    """Return 1 iff extruder stepper is actively pushing filament forward at MCU print_time `pt`."""
     while len(ext_trapq) > 2 and (ext_trapq[0][0] + ext_trapq[0][1]) < (pt - 0.4):
         ext_trapq.popleft()
     for mv in ext_trapq:
@@ -124,6 +126,22 @@ def eval_extruding(pt: float) -> int:
             vel = v0 + acc * dt
             return 1 if (d[0] > 0.0 and vel > 0.005) else 0
     return 0
+
+
+def broadcast_bytes(payload: bytes):
+    frame = make_ws_frame(payload)
+    dead = []
+    for w in list(clients):
+        try:
+            tr = w.transport
+            if tr is not None and tr.get_write_buffer_size() > MAX_WRITE_BUF:
+                # Backgrounded tab or congested tablet: drop intermediate frames instead of queuing lag
+                continue
+            w.write(frame)
+        except Exception:
+            dead.append(w)
+    for w in dead:
+        clients.discard(w)
 
 
 async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
@@ -178,9 +196,9 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
                 break
             mask = await reader.readexactly(4) if masked else b""
             data = await reader.readexactly(plen) if plen else b""
-            if op == 8:  # Close
+            if op == 8:
                 break
-            if op == 9:  # Ping -> Pong
+            if op == 9:
                 if masked and data:
                     data = bytes(b ^ mask[i & 3] for i, b in enumerate(data))
                 writer.write(make_ws_frame(data, opcode=0x8A))
@@ -196,11 +214,11 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
 
 
 async def trapq_reader_loop():
-    """Maintain dump_trapq subscription ONLY while >=1 browser client is connected."""
     while not stop_flag:
         if not clients or not os.path.exists(UDS_PATH):
             trapq.clear()
             ext_trapq.clear()
+            pending_tq_push.clear()
             await asyncio.sleep(0.25)
             continue
 
@@ -226,11 +244,24 @@ async def trapq_reader_loop():
                         continue
                     method = msg.get("method")
                     data = msg.get("params", {}).get("data")
-                    if data:
-                        target_q = ext_trapq if method == "e" else trapq
+                    if not data:
+                        continue
+                    if method == "e":
                         for mv in data:
                             if len(mv) >= 6:
-                                target_q.append(mv)
+                                ext_trapq.append(mv)
+                    else:
+                        pt_now = (time.monotonic() + clock_offset - TRAPQ_JITTER_DELAY) if clock_offset is not None else 0.0
+                        for mv in data:
+                            if len(mv) >= 6:
+                                trapq.append(mv)
+                                t0, dur, v0, acc, pos, d = mv[:6]
+                                if t0 + dur >= pt_now - 0.05:
+                                    pending_tq_push.append([
+                                        round(t0, 4), round(dur, 4), round(v0, 2), round(acc, 1),
+                                        round(pos[0], 2), round(pos[1], 2), round(pos[2], 2),
+                                        round(d[0], 4), round(d[1], 4), round(d[2], 4)
+                                    ])
         except Exception:
             await asyncio.sleep(0.5)
         finally:
@@ -242,8 +273,7 @@ async def trapq_reader_loop():
 
 
 async def clock_sync_loop():
-    """Async MCU estimated_print_time + layer + idle fallback at 2 Hz (never blocks broadcast_loop)."""
-    global clock_offset, fallback_pos, current_layer
+    global clock_offset, fallback_pos, current_layer, current_fpos
     reader = writer = None
     while not stop_flag:
         if not clients or not os.path.exists(UDS_PATH):
@@ -277,9 +307,13 @@ async def clock_sync_loop():
             lp = st.get("motion_report", {}).get("live_position")
             if isinstance(lp, list) and len(lp) >= 3:
                 fallback_pos = (float(lp[0]), float(lp[1]), float(lp[2]))
-            lyr = st.get("virtual_sdcard", {}).get("layer")
+            vsd = st.get("virtual_sdcard", {})
+            lyr = vsd.get("layer")
             if isinstance(lyr, int) and lyr >= 0:
                 current_layer = lyr
+            fp = vsd.get("file_position")
+            if isinstance(fp, int) and fp >= 0:
+                current_fpos = fp
         except Exception:
             if writer is not None:
                 try:
@@ -287,11 +321,10 @@ async def clock_sync_loop():
                 except Exception:
                     pass
                 reader = writer = None
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(0.35)
 
 
 async def broadcast_loop():
-    """Broadcast exact 25 Hz (40 ms) position to connected browsers."""
     last_payload = None
     last_send_t = 0.0
     while not stop_flag:
@@ -302,6 +335,7 @@ async def broadcast_loop():
 
         pos = None
         ext = None
+        pt = None
         if clock_offset is not None and trapq:
             pt = time.monotonic() + clock_offset - TRAPQ_JITTER_DELAY
             pos = eval_trapq(pt)
@@ -310,27 +344,31 @@ async def broadcast_loop():
         if pos is None:
             pos = fallback_pos
 
+        # Method 2: Push raw kinematic trapq horizon batch whenever available (for 144/240Hz native client evaluation)
+        if pending_tq_push and pt is not None:
+            batch = []
+            while pending_tq_push and len(batch) < 64:
+                batch.append(pending_tq_push.popleft())
+            tq_msg = json.dumps({"tq": batch, "pt": round(pt, 4), "fp": current_fpos}, separators=(",", ":")).encode("ascii")
+            broadcast_bytes(tq_msg)
+
+        # Method 1: Push compact pre-evaluated XYZ + Extruder gate + G-code file_position at ~15 ms
         if pos is not None:
             out = {
                 "x": round(pos[0], 2),
                 "y": round(pos[1], 2),
                 "z": round(pos[2], 2),
                 "l": current_layer,
+                "fp": current_fpos,
             }
+            if pt is not None:
+                out["pt"] = round(pt, 4)
             if ext is not None:
                 out["e"] = ext
             payload = json.dumps(out, separators=(",", ":")).encode("ascii")
             now = time.monotonic()
             if payload != last_payload or (now - last_send_t) >= 1.0:
-                frame = make_ws_frame(payload)
-                dead = []
-                for w in list(clients):
-                    try:
-                        w.write(frame)
-                    except Exception:
-                        dead.append(w)
-                for w in dead:
-                    clients.discard(w)
+                broadcast_bytes(payload)
                 last_payload = payload
                 last_send_t = now
         await asyncio.sleep(TICK_INTERVAL)
