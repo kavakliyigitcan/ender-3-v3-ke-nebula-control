@@ -179,9 +179,11 @@ Yedek doğrulaması başarısız olursa veya `.nebula-switch` dizini bulunursa k
 
 ## Baskı takibi
 
-- Nozzle simgesi son alınan XYZ konumunu gösterir. Katman, Z yüksekliği (Bed Mesh telafisi dahil) ve aktif nesne (büyük/küçük harf duyarsız) G-code üzerindeki ileri yönlü yol eşleştirmesini yönetir.
-- Sol 3D araç çubuğundaki **Hayalet** düğmesiyle basılmamış üst gövdeyi tek tıkla gizleyip aktif katmandaki iç dolgu ve duvarları engelsiz inceleyebilirsiniz.
-- İsteğe bağlı yüksek hızlı takip: [deploy/nebula_live_pos.py](deploy/nebula_live_pos.py) ve [deploy/S99nebula_live_pos](deploy/S99nebula_live_pos) kurulduğunda Klipper `motion_report/dump_trapq` üzerinden salt-okunur **50 Hz (~20 ms)** konum akışı (`:9998`) etkinleşir (tarayıcı kapalıyken %0 CPU; kurulu değilse panel sessizce stok `:9999` akışını kullanır).
+- **Hibrit 1+2 Gerçek Zamanlı Takip:** [deploy/nebula_live_pos.py](deploy/nebula_live_pos.py) ve [deploy/S99nebula_live_pos](deploy/S99nebula_live_pos) kurulduğunda Klipper `motion_report/dump_trapq` (`toolhead` + `extruder`) ve `virtual_sdcard.file_position` üzerinden `:9998` portundan salt-okunur hibrit akış sağlanır:
+  - Masaüstü monitörlerde (60 / 144 / 240 Hz) ham `trapq` hareket denklemleri her ekran karesinde (`requestAnimationFrame`) değerlendirilir.
+  - Tablet, telefon ve Performans Modunda aynı akış içindeki hafif `~15 ms` hazır koordinat paketleri kullanılır (tarayıcı kapalıyken %0 CPU; `:9998` kurulu değilse panel sessizce stok `:9999` akışına düşer).
+- **Bayt Ofset Kilidi & Öz-Düzeltme:** G-code Worker her segmentin UTF-8 bayt konumunu (`segFilePos`) hesaplar. Klipper `file_position` üst sınırı ve gerçek `extruder` hareket kapısı sayesinde boşta (`G0`) geçişlerde erken katman boyanması önlenir; başka tarayıcı sekmesinden veya Windows programından geri dönüldüğünde aradaki katmanlar anında yakalanır.
+- **Son 2 cm Mavi İz & Hayalet Gövde:** **Ayarlar → Son 2 cm Basılan İzi Mavi Vurgula** seçeneği açıldığında nozülün hemen arkasındaki gerçek `20.0 mm` taze ekstrüzyon mavi renkte vurgulanır. Sol 3D araç çubuğundaki **Hayalet** düğmesiyle basılmamış üst gövdeyi tek tıkla gizleyip aktif katmandaki iç dolguyu engelsiz izleyebilirsiniz.
 - **Paket** ardışık konum mesajları arasındaki süreyi, **Çizim** ise mesajın işlenmesinden WebGL çizim çağrısının dönüşüne kadar geçen süreyi gösterir.
 - G-code ayrıştırma bir Web Worker içinde yapılır. Büyük modellerde bellek bütçesini korumak için bazı çizgiler atlanabilir. Önizleme, basılan plastiğin tahmini bir gösterimidir.
 - Sıcaklık grafikleri, tabla ölçümleri, dosya yönetimi ve isteğe bağlı kamera görünümü aynı paneldedir.

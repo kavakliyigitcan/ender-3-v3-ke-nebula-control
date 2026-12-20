@@ -181,9 +181,11 @@ Yedek doğrulaması başarısız olursa veya `.nebula-switch` dizini bulunursa k
 
 ## Baskı takibi
 
-- Nozzle simgesi son alınan XYZ konumunu gösterir. Katman, Z yüksekliği (Bed Mesh telafisi dahil) ve aktif nesne (büyük/küçük harf duyarsız) G-code üzerindeki ileri yönlü yol eşleştirmesini yönetir.
-- Sol 3D araç çubuğundaki **Hayalet** düğmesiyle basılmamış üst gövdeyi tek tıkla gizleyip aktif katmandaki iç dolgu ve duvarları engelsiz inceleyebilirsiniz.
-- İsteğe bağlı yüksek hızlı takip: [deploy/nebula_live_pos.py](deploy/nebula_live_pos.py) ve [deploy/S99nebula_live_pos](deploy/S99nebula_live_pos) kurulduğunda Klipper `motion_report/dump_trapq` üzerinden salt-okunur **50 Hz (~20 ms)** konum akışı (`:9998`) etkinleşir (tarayıcı kapalıyken %0 CPU; kurulu değilse panel sessizce stok `:9999` akışını kullanır).
+- **Hibrit 1+2 Gerçek Zamanlı Takip:** [deploy/nebula_live_pos.py](deploy/nebula_live_pos.py) ve [deploy/S99nebula_live_pos](deploy/S99nebula_live_pos) kurulduğunda Klipper `motion_report/dump_trapq` (`toolhead` + `extruder`) ve `virtual_sdcard.file_position` üzerinden `:9998` portundan salt-okunur hibrit akış sağlanır:
+  - Masaüstü monitörlerde (60 / 144 / 240 Hz) ham `trapq` hareket denklemleri her ekran karesinde (`requestAnimationFrame`) değerlendirilir.
+  - Tablet, telefon ve Performans Modunda aynı akış içindeki hafif `~15 ms` hazır koordinat paketleri kullanılır (tarayıcı kapalıyken %0 CPU; `:9998` kurulu değilse panel sessizce stok `:9999` akışına düşer).
+- **Bayt Ofset Kilidi & Öz-Düzeltme:** G-code Worker her segmentin UTF-8 bayt konumunu (`segFilePos`) hesaplar. Klipper `file_position` üst sınırı ve gerçek `extruder` hareket kapısı sayesinde boşta (`G0`) geçişlerde erken katman boyanması önlenir; başka tarayıcı sekmesinden veya Windows programından geri dönüldüğünde aradaki katmanlar anında yakalanır.
+- **Son 2 cm Mavi İz & Hayalet Gövde:** **Ayarlar → Son 2 cm Basılan İzi Mavi Vurgula** seçeneği açıldığında nozülün hemen arkasındaki gerçek `20.0 mm` taze ekstrüzyon mavi renkte vurgulanır. Sol 3D araç çubuğundaki **Hayalet** düğmesiyle basılmamış üst gövdeyi tek tıkla gizleyip aktif katmandaki iç dolguyu engelsiz izleyebilirsiniz.
 - **Paket** ardışık konum mesajları arasındaki süreyi, **Çizim** ise mesajın işlenmesinden WebGL çizim çağrısının dönüşüne kadar geçen süreyi gösterir.
 - G-code ayrıştırma bir Web Worker içinde yapılır. Büyük modellerde bellek bütçesini korumak için bazı çizgiler atlanabilir. Önizleme, basılan plastiğin tahmini bir gösterimidir.
 - Sıcaklık grafikleri, tabla ölçümleri, dosya yönetimi ve isteğe bağlı kamera görünümü aynı paneldedir.
@@ -394,9 +396,11 @@ If backup verification fails or a `.nebula-switch` directory exists, do not bypa
 
 ## Print tracking
 
-- The nozzle marker shows the last received XYZ position. Layer number, Z height (with Bed Mesh Z-compensation tolerance) and active object (case-insensitive) constrain strictly forward toolpath matching.
-- Use the **Ghost Shell** toggle in the left 3D toolbar to hide the translucent unprinted upper shell and inspect active-layer infill and inner walls unobstructed.
-- Optional high-rate sync: deploying [deploy/nebula_live_pos.py](deploy/nebula_live_pos.py) and [deploy/S99nebula_live_pos](deploy/S99nebula_live_pos) streams read-only **50 Hz (~20 ms)** kinematic positions on port `:9998` from Klipper's `motion_report/dump_trapq` (0% CPU when idle; falls back silently to stock `:9999` if absent).
+- **Hybrid 1+2 Real-Time Kinematic Sync:** Deploying [deploy/nebula_live_pos.py](deploy/nebula_live_pos.py) and [deploy/S99nebula_live_pos](deploy/S99nebula_live_pos) streams read-only Klipper `motion_report/dump_trapq` (`toolhead` + `extruder`) and `virtual_sdcard.file_position` data over port `:9998`:
+  - On 60 / 144 / 240 Hz desktop displays, raw `trapq` kinematic polynomials are evaluated directly on every `requestAnimationFrame` tick.
+  - On tablets, phones, and in Performance Mode, compact `~15 ms` pre-evaluated coordinates are used seamlessly (0% CPU when no browser is connected; silent fallback to stock `:9999` if `:9998` is absent).
+- **Byte-Offset Ceiling & Background-Tab Self-Healing:** The G-code Worker indexes exact UTF-8 byte offsets (`segFilePos`) per segment. Bounding toolpath matching by Klipper's `file_position` and active `extruder` motion prevents premature painting during `G0` travel moves and instantly catches up across completed layers when returning from background tabs or unfocused windows (with TCP write-buffer backpressure protection).
+- **Last 2 cm Blue Trail & Ghost Shell:** Enable **Settings → Highlight Last 2 cm Extruded Trail in Blue** to highlight the exact `20.0 mm` of freshly deposited plastic behind the nozzle in blue. Toggle **Ghost Shell** in the left 3D toolbar to hide unprinted upper walls and inspect active-layer infill unobstructed.
 - **Packet** shows the interval between successive position messages. **Render** shows the time from processing a message to the return of the WebGL render call.
 - A Web Worker parses G-code. The viewer may omit some lines in large models to stay within its memory budget. The preview estimates the deposited material.
 - The same panel provides temperature graphs, bed measurements, file management and an optional camera view.
