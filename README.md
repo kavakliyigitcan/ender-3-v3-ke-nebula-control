@@ -1,8 +1,12 @@
-# Nebula Control
+# Nebula Control · Ender-3 V3 KE
 
 Creality Ender-3 V3 KE (F005) için bağımsız, Türkçe ve İngilizce arayüzlü bir yerel ağ paneli. Baskıyı tarayıcıdan takip edebilir, G-code dosyalarını üç boyutlu inceleyebilir ve yazıcının dosyalarını yönetebilirsiniz.
 
 [Manuel kurulum](#manual) · [AI Agent ile kurulum](#agent) · [Yazıcıya kurulum](#device) · [Geri dönüş](#restore) · [Lisans](LICENSE)
+
+![Nebula Control ana ekranında spiral vazonun 3D baskı ilerlemesi, sıcaklık grafiği, tabla ölçümleri ve hareket kontrolleri](docs/panel.png)
+
+*Gerçek panelden örnek görüntü. Spiral vazo önizlemesi, sıcaklıklar ve tabla ölçümleri simülasyon verileriyle gösteriliyor. Kamera bağlı değil.*
 
 | Kullanım | Gerekenler | Yazıcıda değişiklik |
 |---|---|---|
@@ -17,11 +21,11 @@ Creality Ender-3 V3 KE (F005) için bağımsız, Türkçe ve İngilizce arayüzl
 
 ### Dosyaları indirin
 
-[ZIP dosyasını indirin](https://github.com/kavakliyigitcan/nebula-control/archive/refs/heads/main.zip), arşivi açın ve `index.html` bulunan klasörde terminal başlatın. Git kullanıyorsanız aynı klasörü şu komutlarla edinebilirsiniz.
+[ZIP dosyasını indirin](https://github.com/kavakliyigitcan/ender-3-v3-ke-nebula-control/archive/refs/heads/main.zip), arşivi açın ve `index.html` bulunan klasörde terminal başlatın. Git kullanıyorsanız aynı klasörü şu komutlarla edinebilirsiniz.
 
 ```sh
-git clone https://github.com/kavakliyigitcan/nebula-control.git
-cd nebula-control
+git clone https://github.com/kavakliyigitcan/ender-3-v3-ke-nebula-control.git
+cd ender-3-v3-ke-nebula-control
 ```
 
 ### Yerel sunucuyu başlatın
@@ -54,7 +58,7 @@ Yerel sunucuyu kapatmak için terminalde **Ctrl+C** kullanın. Tekrar açmak iç
 Terminal ve dosya erişimi olan bir ajana aşağıdaki metni yapıştırın. Yazıcı adresini bilmiyorsanız alanı boş bırakın. SSH parolası, özel anahtar veya GitHub erişim belirteci paylaşmayın.
 
 ```text
-https://github.com/kavakliyigitcan/nebula-control projesini bilgisayarıma kur.
+https://github.com/kavakliyigitcan/ender-3-v3-ke-nebula-control projesini bilgisayarıma kur.
 Mod: Yerel bilgisayar
 Yazıcı IP: <buraya yerel yazıcı IP adresini yaz>
 
