@@ -6,6 +6,10 @@ Creality Ender-3 V3 KE (F005) için bağımsız, Türkçe ve İngilizce arayüzl
 
 [Manuel kurulum](#manual) · [AI Agent ile kurulum](#agent) · [Yazıcıya kurulum](#device) · [Geri dönüş](#restore) · [Lisans](LICENSE)
 
+[![Canlı 3D Baskı Takibi Demosu (30 FPS MP4) — İzlemek için tıklayın](docs/live-print-demo-poster.png)](https://github.com/kavakliyigitcan/ender-3-v3-ke-nebula-control/releases/download/v1.2.0/live-print-demo.mp4)
+
+*30 FPS canlı 3D baskı takibi kaydı (`2 cm` mavi taze ekstrüzyon izi, hayalet üst gövde ve `~10–15 ms` Hibrit `1+2` senkronizasyon). Videoyu izlemek için görsele tıklayın ([doğrudan MP4](docs/live-print-demo.mp4)).*
+
 ![Nebula Control Türkçe panelinde baskı tablası, sıcaklıklar, tabla ölçümleri ve hareket kontrolleri](docs/panel-tr.png)
 
 *Beklemedeki Ender-3 V3 KE’nin kendi web paneli. Kamera bağlı değildi. Cihaz adı, yerel IP ve son dosya adları gizlendi.*

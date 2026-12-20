@@ -8,6 +8,10 @@ Creality Ender-3 V3 KE (F005) için bağımsız, Türkçe ve İngilizce arayüzl
 
 [Manuel kurulum](#manual) · [AI Agent ile kurulum](#agent) · [Yazıcıya kurulum](#device) · [Geri dönüş](#restore) · [Lisans](LICENSE)
 
+[![Canlı 3D Baskı Takibi Demosu (30 FPS MP4) — İzlemek için tıklayın](docs/live-print-demo-poster.png)](https://github.com/kavakliyigitcan/ender-3-v3-ke-nebula-control/releases/download/v1.2.0/live-print-demo.mp4)
+
+*30 FPS canlı 3D baskı takibi kaydı (`2 cm` mavi taze ekstrüzyon izi, hayalet üst gövde ve `~10–15 ms` Hibrit `1+2` senkronizasyon). Videoyu izlemek için görsele tıklayın ([doğrudan MP4](docs/live-print-demo.mp4)).*
+
 ![Nebula Control Türkçe panelinde baskı tablası, sıcaklıklar, tabla ölçümleri ve hareket kontrolleri](docs/panel-tr.png)
 
 *Beklemedeki Ender-3 V3 KE’nin kendi web paneli. Kamera bağlı değildi. Cihaz adı, yerel IP ve son dosya adları gizlendi.*
@@ -221,6 +225,10 @@ Three.js r147, kendi [MIT lisansı](THREE-LICENSE.txt) kapsamında dağıtılır
 An independent local network dashboard for the Creality Ender-3 V3 KE (F005), with Turkish and English interfaces. Monitor prints in your browser, preview G-code files in 3D, and manage files on your printer.
 
 [Manual setup](#en-manual) · [AI agent setup](#en-agent) · [Install on the printer](#en-device) · [Restore](#en-restore) · [License](LICENSE)
+
+[![Live 3D Print Tracking Demo (30 FPS MP4) — Click to watch](docs/live-print-demo-poster.png)](https://github.com/kavakliyigitcan/ender-3-v3-ke-nebula-control/releases/download/v1.2.0/live-print-demo.mp4)
+
+*30 FPS live 3D print tracking recording (`2 cm` blue fresh-extrusion trail, translucent ghost shell, and `~10–15 ms` Hybrid `1+2` sync). Click the image to play ([direct MP4](docs/live-print-demo.mp4)).*
 
 ![Nebula Control in English showing the build plate, temperatures, bed mesh and motion controls](docs/panel-en.png)
 
