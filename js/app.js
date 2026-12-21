@@ -273,9 +273,20 @@
       const d = await r.json();
       bar.classList.add("show");
       const stEl = $("cam-ai-state");
-      stEl.textContent = `${d.state || "PRISM-S3"} (${Math.round((d.confidence || 0) * 100)}%)`;
+      const conf = Number(d.confidence || 0);
+      stEl.textContent = `${d.state || "PRISM-S3"} (${Math.round(conf * 100)}%)`;
       stEl.className = "status-tag " + (d.class === 0 ? "done" : d.class === 1 || d.class === 2 ? "fail" : "cancel");
       $("cam-ai-fps").textContent = `${Number(d.fps || 0).toFixed(1)} fps • ${Number(d.frame_kb || 0).toFixed(1)} KB`;
+      if (localStorage.getItem("nc_ai_autopause") === "1" && (d.class === 1 || d.class === 2) && conf >= 0.85 && api.state.state === 1) {
+        window._aiFaultStreak = (window._aiFaultStreak || 0) + 1;
+        if (window._aiFaultStreak >= 3) {
+          window._aiFaultStreak = 0;
+          api.set({ pause: 1 });
+          sendDesktopAlert("PRISM-S3 AI Koruma", `${d.state || "Hata"} (%${Math.round(conf * 100)}) tespit edildi — baskı duraklatıldı!`, "err");
+        }
+      } else {
+        window._aiFaultStreak = 0;
+      }
     } catch (_) {
       bar.classList.remove("show");
     }
@@ -1537,6 +1548,12 @@
     window.addEventListener("focus", handleWakeUp);
 
     // Connect live!
+    window.nebulaApi = api;
+    window.loadDemoGcode = (text) => {
+      if (!viewer) return;
+      loadedGcodeName = "Spiral_Demo_Vase.gcode";
+      viewer.loadGcodeText(text).then(parsed => applyParsedGcode(parsed, loadedGcodeName, false)).catch(() => {});
+    };
     api.onUpdate(onStateUpdate);
     api.connect();
     connectCamera();

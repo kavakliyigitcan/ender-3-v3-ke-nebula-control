@@ -1,0 +1,18 @@
+{
+  "name": "NEBULA CONTROL — Ender-3 V3 KE",
+  "short_name": "Nebula Control",
+  "description": "Real-time 3D G-code dashboard, Bed Mesh, motion control, and System Center for Creality Ender-3 V3 KE.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0B0F11",
+  "theme_color": "#0B0F11",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

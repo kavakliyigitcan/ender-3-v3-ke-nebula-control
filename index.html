@@ -6,7 +6,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; connect-src 'self' ws: wss: http: https:;">
   <meta name="referrer" content="no-referrer">
   <title>NEBULA CONTROL — Ender-3 V3 KE</title>
-  <link rel="stylesheet" href="css/style.css?v=20261220l">
+  <meta name="theme-color" content="#0B0F11">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="stylesheet" href="css/style.css?v=20261221a">
 </head>
 <body>
   <!-- TOPBAR -->
@@ -165,6 +169,7 @@
                   <option value="type" data-i18n="color_type">Extrusion Türü</option>
                   <option value="speed" data-i18n="color_speed">Baskı Hızı</option>
                   <option value="layer" data-i18n="color_layer">Katman Yüksekliği</option>
+                  <option value="flow" data-i18n="color_flow">Akış Debisi (mm³/s)</option>
                 </select>
                 <button class="v3d-btn active" data-preset="iso" title="İzometrik">ISO</button>
                 <button class="v3d-btn" data-preset="top" title="Üstten">ÜST</button>
@@ -199,6 +204,17 @@
               <div class="v3d-loader" id="v3d-loader">
                 <div class="spinner"></div>
                 <div id="v3d-loader-msg" style="font-size:14px;color:#F1F5F9;font-weight:600">G-code ayrıştırılıyor...</div>
+              </div>
+            </div>
+
+            <!-- First-layer Z-offset micro-step bar (shown automatically on layers 1-2 during print) -->
+            <div id="first-layer-zbar" style="display:none;align-items:center;justify-content:space-between;gap:10px;padding:7px 12px;margin-top:8px;border-radius:8px;background:rgba(57,255,20,0.08);border:1px solid rgba(57,255,20,0.32);font-size:12.5px">
+              <span><strong>İlk Katman Z-Offset:</strong> <span id="fl-zoff-val" style="font-family:var(--mono);color:var(--accent)">0.000 mm</span></span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn" style="height:28px;padding:0 9px;font-size:12px" data-zoff="-0.05">−0.05</button>
+                <button type="button" class="btn" style="height:28px;padding:0 9px;font-size:12px" data-zoff="-0.01">−0.01</button>
+                <button type="button" class="btn" style="height:28px;padding:0 9px;font-size:12px" data-zoff="+0.01">+0.01</button>
+                <button type="button" class="btn" style="height:28px;padding:0 9px;font-size:12px" data-zoff="+0.05">+0.05</button>
               </div>
             </div>
 
@@ -520,6 +536,7 @@
             </div>
             <div class="mesh-wrap large" id="mesh-large"></div>
             <div id="mesh-large-stats" style="margin-top:12px;font-size:14px;font-family:var(--mono);color:var(--text-sec)"></div>
+            <div id="mesh-screw-assist" style="margin-top:12px;padding:12px;border-radius:10px;background:var(--bg-surface);border:1px solid var(--border);font-size:13px;display:none"></div>
           </div>
 
           <div class="cal-bottom-grid">
@@ -839,11 +856,35 @@
               <input type="checkbox" id="set-alerts">
               <span>Baskı Bitişi / Filament / Hata Masaüstü Bildirimi & Sesli Uyarı</span>
             </label>
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
+              <input type="checkbox" id="set-ai-autopause">
+              <span>PRISM-S3 AI Spagetti/Kopma Tespitinde Otomatik Duraklat (3 ardışık kare ≥%85)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
+              <input type="checkbox" id="set-timelapse">
+              <span>Katman Timelapse Karelerini Tarayıcıda Topla (Baskı Sonu WebM)</span>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:6px">
+              <span style="color:var(--text-sec);font-size:13px">Discord / Webhook Bildirim URL'si (İsteğe bağlı)</span>
+              <input class="search-input" id="set-webhook-url" placeholder="https://discord.com/api/webhooks/...">
+            </label>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn btn-solid-accent" id="btn-save-settings" data-i18n="save">Kaydet</button>
               <button type="button" class="btn" id="btn-use-esp32-cam">ESP32-S3 Kamera Preset</button>
               <button class="btn" id="btn-use-nebula-cam">Stok Nebula (:8080)</button>
+              <button type="button" class="btn" id="btn-export-timelapse">Timelapse İndir</button>
+              <button type="button" class="btn btn-accent" id="btn-toggle-demo">Demo Modu</button>
             </div>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:14px;max-width:1000px">
+          <div class="card">
+            <div class="card-hdr"><div class="card-title"><span>Filament Makara Takibi</span></div><button type="button" class="btn" style="height:30px;font-size:12px" id="btn-add-spool">+ Makara</button></div>
+            <div id="spool-list" style="display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--text-sec)"></div>
+          </div>
+          <div class="card">
+            <div class="card-hdr"><div class="card-title"><span>Bakım Sayaçları</span></div></div>
+            <div id="maint-list" style="display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--text-sec)"></div>
           </div>
         </div>
       </section>
@@ -865,11 +906,12 @@
   <div class="toast-stack" id="toast-stack" role="status" aria-live="polite"></div>
 
   <!-- Local vendor & modules (ZERO CDN) -->
-  <script src="vendor/three.min.js?v=20261220l"></script>
-  <script src="js/i18n.js?v=20261220l"></script>
-  <script src="js/api.js?v=20261220l"></script>
-  <script src="js/viewer3d.js?v=20261220l"></script>
-  <script src="js/charts.js?v=20261220l"></script>
-  <script src="js/app.js?v=20261220l"></script>
+  <script src="vendor/three.min.js?v=20261221a"></script>
+  <script src="js/i18n.js?v=20261221a"></script>
+  <script src="js/api.js?v=20261221a"></script>
+  <script src="js/viewer3d.js?v=20261221a"></script>
+  <script src="js/charts.js?v=20261221a"></script>
+  <script src="js/app.js?v=20261221a"></script>
+  <script src="js/extras.js?v=20261221a"></script>
 </body>
 </html>

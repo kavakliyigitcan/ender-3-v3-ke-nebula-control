@@ -6,14 +6,17 @@
   const VERT_SHADER = `
     attribute vec4 aMeta; // x=layer, y=seqNorm, z=type, w=speedNorm
     attribute float aObjId;
+    attribute float aFlow;
     varying vec3 vNormal;
     varying vec3 vViewPos;
     varying vec4 vMeta;
     varying float vObjId;
+    varying float vFlow;
     varying float vWorldY;
     void main() {
       vMeta = aMeta;
       vObjId = aObjId;
+      vFlow = aFlow;
       vWorldY = position.y;
       vNormal = normalize(normalMatrix * normal);
       vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
@@ -44,6 +47,7 @@
     varying vec3 vViewPos;
     varying vec4 vMeta;
     varying float vObjId;
+    varying float vFlow;
     varying float vWorldY;
 
     bool isExcluded(float id) {
@@ -129,6 +133,13 @@
         else                baseCol = vec3(0.45, 0.92, 0.62);
       } else if (uColorMode == 2) {
         baseCol = vec3(spd, 1.0 - abs(spd - 0.5) * 1.35, 1.0 - spd);
+      } else if (uColorMode == 4) {
+        // Volumetric flow mm³/s heatmap: blue (low) -> cyan -> green -> yellow -> red (high)
+        float f = clamp(vFlow / 18.0, 0.0, 1.0);
+        if (f < 0.25)      baseCol = mix(vec3(0.16, 0.42, 0.98), vec3(0.10, 0.85, 0.95), f * 4.0);
+        else if (f < 0.50) baseCol = mix(vec3(0.10, 0.85, 0.95), vec3(0.22, 0.96, 0.28), (f - 0.25) * 4.0);
+        else if (f < 0.75) baseCol = mix(vec3(0.22, 0.96, 0.28), vec3(1.00, 0.86, 0.10), (f - 0.50) * 4.0);
+        else               baseCol = mix(vec3(1.00, 0.86, 0.10), vec3(0.98, 0.20, 0.18), (f - 0.75) * 4.0);
       } else {
         float t = clamp(lyr / max(1.0, uTotalLayers), 0.0, 1.0);
         baseCol = vec3(0.14 + t * 0.22, 0.55 + t * 0.45, 0.95 - t * 0.85);
@@ -722,7 +733,7 @@
     runWorker(payload, onProgress) {
       return new Promise((resolve, reject) => {
         this.killWorker("Yeni yükleme başlatıldı");
-        const worker = new Worker("workers/gcode-worker.js?v=20261220l");
+        const worker = new Worker("workers/gcode-worker.js?v=20261221a");
         this.worker = worker;
         this.pendingReject = reject;
         const id = ++this.reqId;
@@ -750,6 +761,7 @@
       geo.setAttribute("normal", new THREE.BufferAttribute(data.normals, 3));
       geo.setAttribute("aMeta", new THREE.BufferAttribute(data.metaAttr, 4));
       geo.setAttribute("aObjId", new THREE.BufferAttribute(data.objAttr, 1));
+      if (data.flowAttr) geo.setAttribute("aFlow", new THREE.BufferAttribute(data.flowAttr, 1));
       geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
 
       const lh = Math.max(0.08, data.meta.layerHeight || 0.2);
@@ -1082,7 +1094,7 @@
       if (!this.webglOk) { this.render2D(); return; }
       if (!this.solidMat || !this.ghostMat) return;
 
-      const modeInt = this.colorMode === "type" ? 1 : this.colorMode === "speed" ? 2 : this.colorMode === "layer" ? 3 : 0;
+      const modeInt = this.colorMode === "type" ? 1 : this.colorMode === "speed" ? 2 : this.colorMode === "layer" ? 3 : this.colorMode === "flow" ? 4 : 0;
       this.excludedBuf.fill(0);
       let exCount = 0;
       for (const ob of this.parsed.objects) {

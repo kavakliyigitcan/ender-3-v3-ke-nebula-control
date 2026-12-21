@@ -45,6 +45,7 @@ self.onmessage = async function(ev) {
       parsed.normals.buffer,
       parsed.metaAttr.buffer,
       parsed.objAttr.buffer,
+      parsed.flowAttr.buffer,
       parsed.indices.buffer,
       parsed.travelPositions.buffer,
       parsed.segPos.buffer,
@@ -93,6 +94,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
   let sLayer = new Uint32Array(cap);
   let sType = new Uint8Array(cap);
   let sSpeed = new Float32Array(cap);
+  let sFlow = new Float32Array(cap);
   let sObj = new Uint16Array(cap);
   let sFilePos = new Uint32Array(cap);
   let segCount = 0;
@@ -108,6 +110,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
     const nl = new Uint32Array(cap); nl.set(sLayer); sLayer = nl;
     const nt = new Uint8Array(cap); nt.set(sType); sType = nt;
     const ns = new Float32Array(cap); ns.set(sSpeed); sSpeed = ns;
+    const nfl = new Float32Array(cap); nfl.set(sFlow); sFlow = nfl;
     const no = new Uint16Array(cap); no.set(sObj); sObj = no;
     const nf = new Uint32Array(cap); nf.set(sFilePos); sFilePos = nf;
   }
@@ -142,11 +145,11 @@ function parseAndBuild3D(text, perfMode, onPct) {
 
   const meta = {
     filamentType: "", layerHeight: 0, totalLayers: 0, estTimeStr: "", filamentUsed: "",
-    maxSpeed: 0, minSpeed: 1e9, truncated: false,
+    maxSpeed: 0, minSpeed: 1e9, maxFlow: 0, truncated: false,
     bounds: { minX: 1e9, minY: 1e9, minZ: 1e9, maxX: -1e9, maxY: -1e9, maxZ: -1e9 }
   };
 
-  function pushExtSegment(ax, ay, az, bx, by, bz) {
+  function pushExtSegment(ax, ay, az, bx, by, bz, flowMm3s = 0) {
     if (!hasExplicitLayerTag) {
       if (bz > lastExtZ + 0.04) { curLayer++; lastExtZ = bz; }
       else if (curLayer === 0) { curLayer = 1; lastExtZ = bz; }
@@ -175,7 +178,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
         if (j % 2 && sLayer[j] === sLayer[j-1]) continue;
         sPos.copyWithin(dst*6, j*6, j*6+6);
         sLayer[dst]=sLayer[j]; sType[dst]=sType[j];
-        sSpeed[dst]=sSpeed[j]; sObj[dst]=sObj[j]; sFilePos[dst]=sFilePos[j]; dst++;
+        sSpeed[dst]=sSpeed[j]; sFlow[dst]=sFlow[j]; sObj[dst]=sObj[j]; sFilePos[dst]=sFilePos[j]; dst++;
       }
       segCount = dst;
       if (dst >= maxSegs) return;
@@ -188,6 +191,8 @@ function parseAndBuild3D(text, perfMode, onPct) {
     sType[segCount] = curType;
     const spd = f / 60.0;
     sSpeed[segCount] = spd;
+    sFlow[segCount] = flowMm3s;
+    if (flowMm3s > meta.maxFlow && flowMm3s < 60) meta.maxFlow = flowMm3s;
     if (spd > 0) {
       if (spd > meta.maxSpeed) meta.maxSpeed = spd;
       if (spd < meta.minSpeed) meta.minSpeed = spd;
@@ -405,6 +410,8 @@ function parseAndBuild3D(text, perfMode, onPct) {
     const distSq = dx * dx + dy * dy + dz * dz;
 
     if (dE > 0.00001) {
+      const segDist = Math.sqrt(distSq);
+      const curFlow = segDist > 1e-4 ? (dE * 2.40528 / segDist) * (f / 60.0) : 0;
       if (hasAnchor) {
         const ax=x-anX, ay=y-anY, az=z-anZ;
         const dot=ax*dx+ay*dy+az*dz;
@@ -413,7 +420,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
       if (!hasAnchor) { hasAnchor = true; anX = x; anY = y; anZ = z; }
       const ddx = nx - anX, ddy = ny - anY, ddz = nz - anZ;
       if (ddx * ddx + ddy * ddy + ddz * ddz >= minSegSq) {
-        pushExtSegment(anX, anY, anZ, nx, ny, nz);
+        pushExtSegment(anX, anY, anZ, nx, ny, nz, curFlow);
         anX = nx; anY = ny; anZ = nz;
       }
     } else {
@@ -444,6 +451,8 @@ function parseAndBuild3D(text, perfMode, onPct) {
   const normals = new Float32Array(vertCount * 3);
   const metaAttr = new Float32Array(vertCount * 4); // [layer, seqNorm, type, speedNorm]
   const objAttr = new Float32Array(vertCount);
+  const flowAttr = new Float32Array(vertCount);
+  const flowMax = Math.max(1, meta.maxFlow || 12);
   const indices = new Uint32Array(segCount * 12);
   const invSeg = 1 / Math.max(1, segCount);
 
@@ -486,6 +495,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
     const seq = i * invSeg;
     const spdN = Math.max(0, Math.min(1, (sSpeed[i] - meta.minSpeed) / spdSpan));
     const oid = sObj[i];
+    const flowN = Math.max(0, Math.min(1, sFlow[i] / flowMax));
     const mBase = vBase * 4;
     for (let k = 0; k < 6; k++) {
       const mo = mBase + k * 4;
@@ -494,6 +504,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
       metaAttr[mo + 2] = tp;
       metaAttr[mo + 3] = spdN;
       objAttr[vBase + k] = oid;
+      flowAttr[vBase + k] = flowN;
     }
 
     // 4 CCW (outward-facing) triangles
@@ -526,6 +537,7 @@ function parseAndBuild3D(text, perfMode, onPct) {
     normals,
     metaAttr,
     objAttr,
+    flowAttr,
     indices,
     segPos,
     segLayers,
